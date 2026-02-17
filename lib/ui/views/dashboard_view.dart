@@ -31,7 +31,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Header
-            _buildHeader(dateStr),
+            _buildHeader(context, dateStr),
             const SizedBox(height: 24),
 
             // Quick Actions
@@ -93,56 +93,77 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     );
   }
 
-  Widget _buildHeader(String dateStr) {
-    return Flex(
-      direction: Axis.horizontal,
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildHeader(BuildContext context, String dateStr) { // Added context
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isMobile = constraints.maxWidth < 500;
+        
+        return Flex(
+          direction: isMobile ? Axis.vertical : Axis.horizontal,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: isMobile ? CrossAxisAlignment.start : CrossAxisAlignment.end,
           children: [
-             const Text("Dashboard", style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, letterSpacing: -1, color: Colors.black87)),
-             Text(dateStr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: Colors.grey)),
-          ],
-        ),
-        // Time Range Selector
-         Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade200),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                 const Text("Dashboard", style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, letterSpacing: -1, color: Colors.black87)),
+                 Text(dateStr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: Colors.grey)),
+              ],
             ),
-            padding: const EdgeInsets.all(4),
-            child: Row(
-               mainAxisSize: MainAxisSize.min,
-               children: ['Day', 'Week', 'Month', 'Year'].map((range) {
-                 final isSelected = _timeRange == range;
-                 return InkWell(
-                   onTap: () => setState(() => _timeRange = range),
-                   borderRadius: BorderRadius.circular(8),
-                   child: Container(
-                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                     decoration: BoxDecoration(
-                       color: isSelected ? Colors.black : Colors.transparent,
-                       borderRadius: BorderRadius.circular(8),
-                       boxShadow: isSelected ? [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))] : null,
-                     ),
-                     child: Text(
-                       range,
-                       style: TextStyle(
-                         fontSize: 12,
-                         fontWeight: FontWeight.bold,
-                         color: isSelected ? Colors.white : Colors.grey,
-                       ),
-                     ),
+            if (isMobile) const SizedBox(height: 16),
+            // Time Range Selector
+             Container(
+                width: isMobile ? double.infinity : null,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                padding: const EdgeInsets.all(4),
+                child: isMobile 
+                  ? GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      childAspectRatio: 3,
+                      mainAxisSpacing: 4,
+                      crossAxisSpacing: 4,
+                      children: ['Day', 'Week', 'Month', 'Year'].map((range) => _buildTimeRangeOption(range)).toList(),
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: ['Day', 'Week', 'Month', 'Year'].map((range) => _buildTimeRangeOption(range)).toList(),
                    ),
-                 );
-               }).toList(),
-            ),
-         ),
-      ],
+             ),
+          ],
+        );
+      }
     );
+  }
+
+  Widget _buildTimeRangeOption(String range) {
+     final isSelected = _timeRange == range;
+     return InkWell(
+       onTap: () => setState(() => _timeRange = range),
+       borderRadius: BorderRadius.circular(8),
+       child: Container(
+         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+         alignment: Alignment.center,
+         decoration: BoxDecoration(
+           color: isSelected ? Theme.of(context).primaryColor : Colors.transparent,
+           borderRadius: BorderRadius.circular(8),
+           boxShadow: isSelected ? [BoxShadow(color: Theme.of(context).primaryColor.withOpacity(0.3), blurRadius: 4, offset: const Offset(0, 2))] : null,
+         ),
+         child: Text(
+           range,
+           style: TextStyle(
+             fontSize: 12,
+             fontWeight: FontWeight.bold,
+             color: isSelected ? Colors.white : Colors.grey,
+           ),
+         ),
+       ),
+     );
   }
 
   Widget _buildQuickActions(BuildContext context) {
@@ -215,7 +236,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
   ) {
     return Material(
       color: bgColor,
-      borderRadius: BorderRadius.circular(24),
+      // Removed borderRadius to fix assertion error
       shape: RoundedRectangleBorder(side: BorderSide(color: bgColor.withOpacity(0.5)), borderRadius: BorderRadius.circular(24)),
       child: InkWell(
         onTap: onTap,

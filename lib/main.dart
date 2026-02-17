@@ -32,7 +32,10 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'LOAH',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.black),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF2563EB), // Vibrant Blue (Tailwind Blue 600)
+          brightness: Brightness.light,
+        ),
         useMaterial3: true,
         textTheme: GoogleFonts.interTextTheme(),
       ),
