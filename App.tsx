@@ -557,8 +557,18 @@ const App: React.FC = () => {
     }
   };
 
-  const handleSignOut = () => {
-    signOut(auth);
+  const handleSignOut = async () => {
+    const token = localStorage.getItem('google_drive_access_token');
+    if (token && !isGuestMode && !syncInProgress) {
+      toast.info('Saving final backup to Google Drive...', { id: 'signout-sync' });
+      try {
+        await executeSync(true);
+      } catch (e) {
+        console.warn('Final Drive sync failed during sign out:', e);
+      }
+    }
+
+    await signOut(auth);
     localStorage.removeItem('google_drive_access_token');
     localStorage.removeItem('google_drive_token_timestamp');
     localStorage.removeItem('loah_guest_mode');
@@ -583,6 +593,12 @@ const App: React.FC = () => {
           }
           await deleteDoc(doc(db, 'users', user.uid));
           await deleteUser(user);
+          localStorage.removeItem('google_drive_access_token');
+          localStorage.removeItem('google_drive_token_timestamp');
+          // Purge local storage fallback data
+          for (const col of collections) {
+            localStorage.removeItem(`lifeflow_${col}`);
+          }
           toast.success('Your profile details and credentials have been securely wiped.');
         } catch (err) {
           console.error(err);
