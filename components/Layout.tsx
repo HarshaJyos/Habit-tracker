@@ -11,11 +11,11 @@ import {
   Brain,
   Briefcase,
   CheckCircle,
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
   Minus,
   Plus,
+  Settings,
+  LogOut,
+  User,
 } from "lucide-react";
 
 interface LayoutProps {
@@ -25,9 +25,12 @@ interface LayoutProps {
   miniPlayer?: React.ReactNode;
   uiScale: number;
   onScaleChange: (scale: number) => void;
+  syncIndicator?: React.ReactNode;
+  onSettingsClick: () => void;
+  userProfile: any;
+  onSignOut: () => void;
 }
 
-// Icon Mapping for all views
 const VIEW_ICONS: Record<string, any> = {
   dashboard: LayoutDashboard,
   dump: Brain,
@@ -39,11 +42,10 @@ const VIEW_ICONS: Record<string, any> = {
   routines: PlayCircle,
   notes: StickyNote,
   journal: BookOpen,
-  settings: LayoutDashboard, // Fallback
-  activity: LayoutDashboard, // Fallback
+  settings: LayoutDashboard,
+  activity: LayoutDashboard,
 };
 
-// Mobile Navigation Stacks
 const MOBILE_NAV_GROUPS = [
   { id: "dash_group", views: ["dashboard"] as ViewState[] },
   { id: "capture_group", views: ["dump", "trash"] as ViewState[] },
@@ -59,6 +61,10 @@ export const Layout: React.FC<LayoutProps> = ({
   miniPlayer,
   uiScale,
   onScaleChange,
+  syncIndicator,
+  onSettingsClick,
+  userProfile,
+  onSignOut,
 }) => {
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -73,7 +79,6 @@ export const Layout: React.FC<LayoutProps> = ({
     { id: "trash", label: "Trash", icon: Trash2 },
   ];
 
-  // Views that should take up 100% width/height without padding
   const isFullWidthView =
     currentView === "calendar" ||
     currentView === "notes" ||
@@ -92,23 +97,19 @@ export const Layout: React.FC<LayoutProps> = ({
 
   const resetZoom = () => onScaleChange(1);
 
-  // Mobile Nav Logic
   const handleMobileNavClick = (views: ViewState[]) => {
     if (views.includes(currentView)) {
-      // Cycle to next view in stack
       const currentIndex = views.indexOf(currentView);
       const nextIndex = (currentIndex + 1) % views.length;
       onViewChange(views[nextIndex]);
     } else {
-      // Activate first view in stack
       onViewChange(views[0]);
     }
   };
 
   return (
-    // Apply Zoom to the wrapper. We must compensate height/width to prevent clipping when zoomed in.
     <div
-      className="fixed inset-0 bg-gray-50 text-gray-900 font-sans overflow-hidden flex transition-all duration-200 ease-out"
+      className="fixed inset-0 bg-[#F5F7F6] text-gray-900 font-sans overflow-hidden flex transition-all duration-200 ease-out"
       style={{
         zoom: uiScale,
         height: `calc(100dvh / ${uiScale})`,
@@ -116,54 +117,95 @@ export const Layout: React.FC<LayoutProps> = ({
       }}
     >
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex flex-col w-64 bg-white border-r border-gray-200 p-6 shadow-[2px_0_24px_-12px_rgba(0,0,0,0.05)] z-[70] relative shrink-0 h-full">
-        <div className="flex items-center gap-3 mb-8 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-black flex items-center justify-center">
-            <span className="font-bold text-white">L</span>
+      <aside className="hidden md:flex flex-col w-64 bg-white border-r border-[#E5E7EB] p-6 shadow-sm z-[70] relative shrink-0 h-full">
+        {/* Brand Header */}
+        <div className="flex items-center justify-between mb-6 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-loah bg-[#5FA8A3] flex items-center justify-center shadow-inner">
+              <span className="font-black text-white text-sm select-none">L</span>
+            </div>
+            <h1 className="text-lg font-black tracking-wider text-[#2F4858]">
+              LOAH
+            </h1>
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-gray-900">
-            LOAH
-          </h1>
+          
+          {/* Settings Trigger Icon */}
+          <button
+            onClick={onSettingsClick}
+            className="p-1.5 text-gray-400 hover:text-[#5FA8A3] hover:bg-gray-50 rounded-loah transition-all active:scale-95"
+            title="Settings"
+          >
+            <Settings size={18} />
+          </button>
         </div>
+
+        {/* User Card */}
+        {userProfile && (
+          <div className="mb-5 px-3 py-2.5 bg-[#F5F7F6] border border-[#E5E7EB] rounded-loah flex items-center gap-2.5 shrink-0 animate-fade-in">
+            <div className="w-8 h-8 rounded-full bg-[#DDEBE8] border border-[#5FA8A3] flex items-center justify-center shrink-0">
+              <User size={14} className="text-[#2F4858]" />
+            </div>
+            <div className="overflow-hidden min-w-0 flex-1">
+              <p className="text-xs font-bold text-[#2F4858] truncate">{userProfile.displayName}</p>
+              <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Sync Active</span>
+            </div>
+            <button
+              onClick={onSignOut}
+              className="p-1 text-gray-400 hover:text-red-500 rounded hover:bg-white active:scale-95 transition-all"
+              title="Sign Out"
+            >
+              <LogOut size={14} />
+            </button>
+          </div>
+        )}
 
         {/* Mini Player Section (if active) */}
         {miniPlayer && (
-          <div className="mb-6 animate-fade-in-down shrink-0">{miniPlayer}</div>
+          <div className="mb-5 animate-fade-in shrink-0">{miniPlayer}</div>
         )}
 
-        <nav className="flex-1 space-y-1 overflow-y-auto custom-scrollbar -mr-2 pr-2 min-h-0">
+        {/* Sidebar Nav */}
+        <nav className="flex-1 space-y-0.5 overflow-y-auto no-scrollbar -mr-2 pr-2 min-h-0">
           {navItems.map((item) => (
             <button
               key={item.id}
               onClick={() => onViewChange(item.id as ViewState)}
-              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg transition-all duration-200 ${
+              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-loah transition-all duration-150 active:scale-[0.98] ${
                 currentView === item.id
-                  ? "bg-gray-100 text-black font-semibold"
-                  : "text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+                  ? "bg-[#DDEBE8] text-[#2F4858] font-bold shadow-inner"
+                  : "text-gray-500 hover:bg-[#F5F7F6] hover:text-gray-900"
               }`}
             >
               <item.icon
-                size={20}
+                size={18}
                 strokeWidth={currentView === item.id ? 2.5 : 2}
+                className={currentView === item.id ? "text-[#5FA8A3]" : "text-gray-400"}
               />
               <span className="text-sm">{item.label}</span>
             </button>
           ))}
         </nav>
 
-        {/* Footer Zoom Controls - Counter Scaled to maintain size. Hidden in Focus Mode. */}
+        {/* Footer Zoom & Sync controls */}
         {currentView !== "routine-player" && (
           <div
-            className="mt-auto pt-6 border-t border-gray-100 shrink-0"
+            className="mt-auto pt-4 border-t border-gray-100 shrink-0 space-y-3"
             style={{ zoom: 1 / uiScale }}
           >
-            <div className="bg-gray-50 rounded-xl p-1.5 flex items-center justify-between shadow-sm border border-gray-200">
+            {/* Sync Indicator Placement */}
+            {syncIndicator && (
+              <div className="flex justify-center w-full">
+                {syncIndicator}
+              </div>
+            )}
+
+            <div className="bg-gray-50 rounded-loah p-1 flex items-center justify-between border border-[#E5E7EB] shadow-inner">
               <button
                 onClick={() => handleZoom("out")}
-                className="p-2 hover:bg-white hover:shadow-sm rounded-lg text-gray-500 hover:text-black transition-all"
+                className="p-1.5 hover:bg-white hover:shadow-sm rounded-loah text-gray-500 hover:text-black transition-all active:scale-90"
                 title="Zoom Out"
               >
-                <Minus size={16} />
+                <Minus size={14} />
               </button>
               <span
                 className="text-xs font-bold text-gray-500 tabular-nums cursor-pointer select-none"
@@ -174,10 +216,10 @@ export const Layout: React.FC<LayoutProps> = ({
               </span>
               <button
                 onClick={() => handleZoom("in")}
-                className="p-2 hover:bg-white hover:shadow-sm rounded-lg text-gray-500 hover:text-black transition-all"
+                className="p-1.5 hover:bg-white hover:shadow-sm rounded-loah text-gray-500 hover:text-black transition-all active:scale-90"
                 title="Zoom In"
               >
-                <Plus size={16} />
+                <Plus size={14} />
               </button>
             </div>
           </div>
@@ -185,13 +227,13 @@ export const Layout: React.FC<LayoutProps> = ({
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-gray-50">
+      <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-[#F5F7F6]">
         {/* Conditional container: Full width/height for certain modules, padded scrollable for others */}
         <div
           className={`flex-1 flex flex-col h-full ${
             isFullWidthView
               ? "overflow-hidden p-0"
-              : "overflow-y-auto p-4 md:p-6 pb-24 md:pb-12 custom-scrollbar"
+              : "overflow-y-auto p-4 md:p-6 pb-24 md:pb-12 no-scrollbar"
           }`}
         >
           {children}
@@ -199,7 +241,7 @@ export const Layout: React.FC<LayoutProps> = ({
       </main>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 pb-safe z-[70] h-16 shrink-0">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 pb-safe z-[70] h-16 shrink-0 shadow-lg">
         {miniPlayer && (
           <div className="absolute bottom-full left-0 right-0 p-2 bg-gradient-to-t from-white to-transparent pointer-events-none">
             <div className="pointer-events-auto">{miniPlayer}</div>
@@ -208,9 +250,6 @@ export const Layout: React.FC<LayoutProps> = ({
         <div className="flex justify-around items-center h-full px-2 relative">
           {MOBILE_NAV_GROUPS.map((group) => {
             const isActive = group.views.includes(currentView);
-
-            // If active, show the icon of the current view.
-            // If inactive, show the icon of the FIRST view in the stack.
             const viewToRender = isActive ? currentView : group.views[0];
             const IconComponent = VIEW_ICONS[viewToRender] || LayoutDashboard;
 
@@ -218,11 +257,11 @@ export const Layout: React.FC<LayoutProps> = ({
               <button
                 key={group.id}
                 onClick={() => handleMobileNavClick(group.views)}
-                className={`flex flex-col items-center justify-center w-full h-full ${
-                  isActive ? "text-black" : "text-gray-400"
+                className={`flex flex-col items-center justify-center w-full h-full active:scale-90 transition-all ${
+                  isActive ? "text-[#5FA8A3]" : "text-gray-400"
                 }`}
               >
-                <IconComponent size={24} strokeWidth={isActive ? 2.5 : 2} />
+                <IconComponent size={22} strokeWidth={isActive ? 2.5 : 2} />
               </button>
             );
           })}
@@ -231,3 +270,4 @@ export const Layout: React.FC<LayoutProps> = ({
     </div>
   );
 };
+export default Layout;

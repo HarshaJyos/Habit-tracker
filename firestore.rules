@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    function isValidTimestamp(field) {
+      return field is number && field > 0;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // User profiles
+    match /users/{userId} {
+      allow read, write: if isAuthenticated() && isOwner(userId);
+    }
+
+    // All user data lives under users/{userId}/[collection]
+    // This ensures complete data isolation between users
+    match /users/{userId}/{collection}/{docId} {
+      allow read: if isAuthenticated() && isOwner(userId);
+      allow create: if isAuthenticated() && isOwner(userId)
+        && hasRequiredFields(['createdAt', 'updatedAt'])
+        && isValidTimestamp(request.resource.data.createdAt);
+      allow update: if isAuthenticated() && isOwner(userId)
+        && request.resource.data.updatedAt > resource.data.updatedAt;
+      allow delete: if isAuthenticated() && isOwner(userId);
+    }
+
+    // Block all other access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

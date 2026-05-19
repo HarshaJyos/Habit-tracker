@@ -1,3 +1,42 @@
+:root {
+  /* Primary Brand */
+  --loah-teal:        #5FA8A3;
+  --loah-teal-light:  #DDEBE8;
+  --loah-teal-mid:    #A8D4D0;
+  --loah-navy:        #2F4858;
+
+  /* Accent */
+  --loah-coral:       #FF8A5B;
+  --loah-amber:       #F6C177;
+  --loah-lavender:    #C7B8EA;
+  --loah-sage:        #DDEBE8;
+
+  /* Neutrals */
+  --loah-mist:        #F5F7F6;
+  --loah-slate:       #7D8A91;
+  --loah-white:       #FFFFFF;
+
+  /* Semantic */
+  --loah-success:     #10B981;
+  --loah-warning:     #F59E0B;
+  --loah-error:       #EF4444;
+  --loah-info:        #3B82F6;
+
+  /* Text */
+  --loah-text-primary:   #111827;
+  --loah-text-secondary: #6B7280;
+  --loah-text-muted:     #9CA3AF;
+
+  /* Backgrounds */
+  --loah-bg-app:      #F5F7F6;
+  --loah-bg-card:     #FFFFFF;
+  --loah-bg-input:    #F9FAFB;
+
+  /* Borders */
+  --loah-border:      #E5E7EB;
+  --loah-border-focus:#5FA8A3;
+}
+
 /* Hide scrollbar for Chrome, Safari, and Edge */
 ::-webkit-scrollbar {
   display: none;
@@ -13,12 +52,33 @@
   -ms-overflow-style: none;
 }
 
+@keyframes gradient {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
 
-        @keyframes gradient {
-          0%, 100% { background-position: 0% 50%; }
-          50% { background-position: 100% 50%; }
-        }
-        .animate-gradient {
-          background-size: 200% auto;
-          animation: gradient 3s ease infinite;
-        }
+.animate-gradient {
+  background-size: 200% auto;
+  animation: gradient 3s ease infinite;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pulse-teal {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(95, 168, 163, 0.4); }
+  50%       { box-shadow: 0 0 0 8px rgba(95, 168, 163, 0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-fade-in    { animation: fadeIn  0.2s ease-out forwards; }
+  .animate-slide-up   { animation: slideUp 0.3s ease-out forwards; }
+  .animate-pulse-teal { animation: pulse-teal 2s infinite; }
+}

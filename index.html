@@ -3,10 +3,43 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>LifeFlow</title>
+    <title>LOAH — Your brain's home.</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              loah: {
+                teal:        '#5FA8A3',
+                'teal-light':'#DDEBE8',
+                'teal-mid':  '#A8D4D0',
+                navy:        '#2F4858',
+                coral:       '#FF8A5B',
+                amber:       '#F6C177',
+                lavender:    '#C7B8EA',
+                sage:        '#DDEBE8',
+                mist:        '#F5F7F6',
+                slate:       '#7D8A91',
+              }
+            },
+            fontFamily: {
+              sans: ['Inter', 'system-ui', 'sans-serif'],
+              mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+            },
+            borderRadius: {
+              'loah': '12px',
+              'loah-lg': '20px',
+              'loah-xl': '28px',
+            }
+          }
+        }
+      }
+    </script>
     <style>
-      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
       body {
         font-family: 'Inter', sans-serif;
       }
@@ -44,8 +77,16 @@
 }
 </script>
 <link rel="stylesheet" href="/index.css">
+<link rel="manifest" href="/manifest.json">
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
+</script>
 </head>
-  <body class="bg-gray-50 text-gray-900 antialiased overflow-hidden selection:bg-gray-200 h-full w-full fixed inset-0">
+  <body class="bg-[#F5F7F6] text-gray-900 antialiased overflow-hidden selection:bg-gray-200 h-full w-full fixed inset-0">
     <div id="root" class="h-full w-full"></div>
   <script type="module" src="/index.tsx"></script>
 </body>

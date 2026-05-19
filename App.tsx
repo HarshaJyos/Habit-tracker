@@ -1,4 +1,20 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { doc, setDoc, onSnapshot, writeBatch, deleteDoc, collection, getDocs } from "firebase/firestore";
+import { auth, db } from "./config/firebase";
+import { signOut, deleteUser } from "firebase/auth";
+import { useAuth } from "./hooks/useAuth";
+import { useFirestoreCollection } from "./hooks/useFirestoreCollection";
+import { useToast } from "./hooks/useToast";
+
+// Custom UI and gates
+import { AuthGate } from "./components/auth/AuthGate";
+import { OnboardingFlow } from "./components/onboarding/OnboardingFlow";
+import { AccountSettings } from "./components/ui/AccountSettings";
+import { ConfirmModal } from "./components/ui/ConfirmModal";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
+import { SyncIndicator } from "./components/ui/SyncIndicator";
+
+// Views
 import { Layout } from "./components/Layout";
 import { Dashboard } from "./components/Dashboard";
 import { TaskModule } from "./components/TaskModule";
@@ -12,6 +28,8 @@ import { BrainDumpModule } from "./components/BrainDumpModule";
 import { ProjectModule } from "./components/ProjectModule";
 import { HabitModule } from "./components/HabitModule";
 import { ActivityModule } from "./components/ActivityModule";
+import { Home } from "./components/Home";
+
 import {
   Task,
   Routine,
@@ -28,9 +46,7 @@ import {
   Reminder,
 } from "./types";
 import { playSound } from "./utils/sounds";
-import { Home } from "./components/Home";
-
-CURRENT_VIEW: "lifeflow_current_view"
+import { sanitize } from "./utils/sanitize";
 
 const STORAGE_KEYS = {
   TASKS: "lifeflow_tasks",
@@ -50,17 +66,17 @@ const INITIAL_ROUTINES: Routine[] = [
   {
     id: "r1",
     title: "Morning Protocol",
-    color: "bg-indigo-600",
+    color: "bg-[#5FA8A3]",
     type: "repeatable",
     steps: [
       { id: "s1", title: "Drink Water", durationSeconds: 60 },
-      { id: "s2", title: "Meditation", durationSeconds: 300 },
-      { id: "s3", title: "Quick Stretch", durationSeconds: 180 },
+      { id: "s2", title: "Deep Breathing", durationSeconds: 300 },
+      { id: "s3", title: "Review tasks", durationSeconds: 180 },
     ],
   },
 ];
 
-// Worker Code Inlined to prevent cross-origin issues
+// Web Worker Code
 const TIMER_WORKER_CODE = `
 let timerId = null;
 
@@ -91,38 +107,358 @@ const loadState = <T,>(key: string, fallback: T): T => {
 };
 
 const App: React.FC = () => {
-  
-  const [currentView, setCurrentView] = useState<ViewState>(() =>
-  loadState(STORAGE_KEYS.CURRENT_VIEW, "home")
-);
+  const { user } = useAuth();
+  const { toast } = useToast();
 
-  const [tasks, setTasks] = useState<Task[]>(() =>
-    loadState(STORAGE_KEYS.TASKS, [])
+  const [currentView, setCurrentView] = useState<ViewState>(() =>
+    loadState(STORAGE_KEYS.CURRENT_VIEW, "home")
   );
-  const [routines, setRoutines] = useState<Routine[]>(() =>
-    loadState(STORAGE_KEYS.ROUTINES, INITIAL_ROUTINES)
-  );
-  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(() =>
-    loadState(STORAGE_KEYS.JOURNAL, [])
-  );
-  const [notes, setNotes] = useState<Note[]>(() =>
-    loadState(STORAGE_KEYS.NOTES, [])
-  );
-  const [dumps, setDumps] = useState<Dump[]>(() =>
-    loadState(STORAGE_KEYS.DUMPS, [])
-  );
-  const [projects, setProjects] = useState<Project[]>(() =>
-    loadState(STORAGE_KEYS.PROJECTS, [])
-  );
-  const [habits, setHabits] = useState<Habit[]>(() =>
-    loadState(STORAGE_KEYS.HABITS, [])
-  );
-  const [focusSessions, setFocusSessions] = useState<FocusSession[]>(() =>
-    loadState(STORAGE_KEYS.SESSIONS, [])
-  );
-  const [pausedRoutines, setPausedRoutines] = useState<PausedRoutine[]>(() =>
-    loadState(STORAGE_KEYS.PAUSED, [])
-  );
+
+  // Firestore collections syncing
+  const { data: dbTasks = [], add: addTask, update: updateTask, remove: removeTask, syncing: tasksSyncing } = useFirestoreCollection<Task>(user?.uid || null, 'tasks');
+  const { data: dbRoutines = [], add: addRoutine, update: updateRoutine, remove: removeRoutine, syncing: routinesSyncing } = useFirestoreCollection<Routine>(user?.uid || null, 'routines');
+  const { data: dbJournal = [], add: addJournal, update: updateJournal, remove: removeJournal, syncing: journalSyncing } = useFirestoreCollection<JournalEntry>(user?.uid || null, 'journal');
+  const { data: dbNotes = [], add: addNote, update: updateNote, remove: removeNote, syncing: notesSyncing } = useFirestoreCollection<Note>(user?.uid || null, 'notes');
+  const { data: dbDumps = [], add: addDump, update: updateDump, remove: removeDump, syncing: dumpsSyncing } = useFirestoreCollection<Dump>(user?.uid || null, 'dumps');
+  const { data: dbProjects = [], add: addProject, update: updateProject, remove: removeProject, syncing: projectsSyncing } = useFirestoreCollection<Project>(user?.uid || null, 'projects');
+  const { data: dbHabits = [], add: addHabit, update: updateHabit, remove: removeHabit, syncing: habitsSyncing } = useFirestoreCollection<Habit>(user?.uid || null, 'habits');
+  const { data: dbSessions = [], add: addSession, update: updateSession, remove: removeSession, syncing: sessionsSyncing } = useFirestoreCollection<FocusSession>(user?.uid || null, 'sessions');
+  const { data: dbPaused = [], add: addPaused, update: updatePaused, remove: removePaused, syncing: pausedSyncing } = useFirestoreCollection<PausedRoutine>(user?.uid || null, 'pausedRoutines');
+
+  // Unified lists mapped from DB or fallback arrays
+  const tasks = useMemo(() => dbTasks.slice().sort((a, b) => b.createdAt - a.createdAt), [dbTasks]);
+  const routines = useMemo(() => dbRoutines.length > 0 ? dbRoutines : INITIAL_ROUTINES, [dbRoutines]);
+  const journalEntries = useMemo(() => dbJournal.slice().sort((a, b) => b.createdAt - a.createdAt), [dbJournal]);
+  const notes = useMemo(() => dbNotes.slice().sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0)), [dbNotes]);
+  const dumps = useMemo(() => dbDumps.slice().sort((a, b) => b.createdAt - a.createdAt), [dbDumps]);
+  const projects = useMemo(() => dbProjects.slice().sort((a, b) => b.createdAt - a.createdAt), [dbProjects]);
+  const habits = useMemo(() => dbHabits.slice().sort((a, b) => b.createdAt - a.createdAt), [dbHabits]);
+  const focusSessions = useMemo(() => dbSessions.slice().sort((a, b) => b.startTime - a.startTime), [dbSessions]);
+  const pausedRoutines = useMemo(() => dbPaused.slice().sort((a, b) => b.pausedAt - a.pausedAt), [dbPaused]);
+
+  // Combined syncing status
+  const isAnySyncing = tasksSyncing || routinesSyncing || journalSyncing || notesSyncing || dumpsSyncing || projectsSyncing || habitsSyncing || sessionsSyncing || pausedSyncing;
+
+  // Profile doc management
+  const [profile, setProfile] = useState<any>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) {
+      setProfile(null);
+      setProfileLoading(false);
+      return;
+    }
+    setProfileLoading(true);
+    const docRef = doc(db, 'users', user.uid);
+    const unsub = onSnapshot(docRef, (snapshot) => {
+      if (snapshot.exists()) {
+        setProfile(snapshot.data());
+      } else {
+        const initialProfile = {
+          displayName: user.displayName || 'ADHD User',
+          migrated: false,
+          onboardingComplete: false,
+          adhdProfile: [],
+          createdAt: Date.now()
+        };
+        setDoc(docRef, initialProfile);
+        setProfile(initialProfile);
+      }
+      setProfileLoading(false);
+    });
+    return unsub;
+  }, [user]);
+
+  // Local storage migration checker
+  const [migrationModalOpen, setMigrationModalOpen] = useState(false);
+  
+  useEffect(() => {
+    if (user && profile && !profile.migrated) {
+      // Check if any legacy localStorage key holds data
+      const keys = [
+        STORAGE_KEYS.TASKS,
+        STORAGE_KEYS.ROUTINES,
+        STORAGE_KEYS.JOURNAL,
+        STORAGE_KEYS.NOTES,
+        STORAGE_KEYS.DUMPS,
+        STORAGE_KEYS.PROJECTS,
+        STORAGE_KEYS.HABITS
+      ];
+      const hasLegacyData = keys.some(k => {
+        try {
+          const saved = localStorage.getItem(k);
+          return saved && JSON.parse(saved).length > 0;
+        } catch {
+          return false;
+        }
+      });
+
+      if (hasLegacyData) {
+        setMigrationModalOpen(true);
+      } else {
+        // If no legacy data found, mark as migrated immediately
+        setDoc(doc(db, 'users', user.uid), { migrated: true }, { merge: true });
+      }
+    }
+  }, [user, profile]);
+
+  const handleMigrateData = async () => {
+    if (!user) return;
+    try {
+      const batch = writeBatch(db);
+
+      // Tasks
+      const localTasks = loadState<Task[]>(STORAGE_KEYS.TASKS, []);
+      localTasks.forEach(t => {
+        const ref = doc(db, 'users', user.uid, 'tasks', t.id);
+        batch.set(ref, sanitize({ ...t, userId: user.uid, createdAt: t.createdAt || Date.now(), updatedAt: Date.now(), version: 1 }));
+      });
+
+      // Routines
+      const localRoutines = loadState<Routine[]>(STORAGE_KEYS.ROUTINES, []);
+      localRoutines.forEach(r => {
+        const ref = doc(db, 'users', user.uid, 'routines', r.id);
+        batch.set(ref, sanitize({ ...r, userId: user.uid, createdAt: r.createdAt || Date.now(), updatedAt: Date.now(), version: 1 }));
+      });
+
+      // Journal
+      const localJournal = loadState<JournalEntry[]>(STORAGE_KEYS.JOURNAL, []);
+      localJournal.forEach(j => {
+        const ref = doc(db, 'users', user.uid, 'journal', j.id);
+        batch.set(ref, sanitize({ ...j, userId: user.uid, createdAt: j.createdAt || Date.now(), updatedAt: Date.now(), version: 1 }));
+      });
+
+      // Notes
+      const localNotes = loadState<Note[]>(STORAGE_KEYS.NOTES, []);
+      localNotes.forEach(n => {
+        const ref = doc(db, 'users', user.uid, 'notes', n.id);
+        batch.set(ref, sanitize({ ...n, userId: user.uid, createdAt: n.createdAt || Date.now(), updatedAt: Date.now(), version: 1 }));
+      });
+
+      // Dumps
+      const localDumps = loadState<Dump[]>(STORAGE_KEYS.DUMPS, []);
+      localDumps.forEach(d => {
+        const ref = doc(db, 'users', user.uid, 'dumps', d.id);
+        batch.set(ref, sanitize({ ...d, userId: user.uid, createdAt: d.createdAt || Date.now(), updatedAt: Date.now(), version: 1 }));
+      });
+
+      // Projects
+      const localProjects = loadState<Project[]>(STORAGE_KEYS.PROJECTS, []);
+      localProjects.forEach(p => {
+        const ref = doc(db, 'users', user.uid, 'projects', p.id);
+        batch.set(ref, sanitize({ ...p, userId: user.uid, createdAt: p.createdAt || Date.now(), updatedAt: Date.now(), version: 1 }));
+      });
+
+      // Habits
+      const localHabits = loadState<Habit[]>(STORAGE_KEYS.HABITS, []);
+      localHabits.forEach(h => {
+        const ref = doc(db, 'users', user.uid, 'habits', h.id);
+        batch.set(ref, sanitize({ ...h, userId: user.uid, createdAt: h.createdAt || Date.now(), updatedAt: Date.now(), version: 1 }));
+      });
+
+      await batch.commit();
+      toast.success('Successfully migrated your legacy data!');
+    } catch (err) {
+      console.error('Failed to migrate data:', err);
+      toast.error('Data migration failed.');
+    } finally {
+      await setDoc(doc(db, 'users', user.uid), { migrated: true }, { merge: true });
+      setMigrationModalOpen(false);
+      // Clear legacy storage items
+      Object.values(STORAGE_KEYS).forEach(key => {
+        if (key !== STORAGE_KEYS.CURRENT_VIEW && key !== STORAGE_KEYS.UI_SCALE) {
+          localStorage.removeItem(key);
+        }
+      });
+    }
+  };
+
+  const handleStartFresh = async () => {
+    if (!user) return;
+    try {
+      await setDoc(doc(db, 'users', user.uid), { migrated: true }, { merge: true });
+      setMigrationModalOpen(false);
+      // Clear localStorage
+      Object.values(STORAGE_KEYS).forEach(key => {
+        if (key !== STORAGE_KEYS.CURRENT_VIEW && key !== STORAGE_KEYS.UI_SCALE) {
+          localStorage.removeItem(key);
+        }
+      });
+      toast.info('Starting fresh on your secure account.');
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  // Onboarding Complete Handler
+  const handleOnboardingComplete = async (adhdProfile: string[], firstRoutine: Routine | null, firstDump: string | null) => {
+    if (!user) return;
+    try {
+      const batch = writeBatch(db);
+
+      // Save routine
+      if (firstRoutine) {
+        const routineRef = doc(db, 'users', user.uid, 'routines', firstRoutine.id);
+        batch.set(routineRef, sanitize({ ...firstRoutine, userId: user.uid, createdAt: Date.now(), updatedAt: Date.now(), version: 1 }));
+      }
+
+      // Save dump
+      if (firstDump) {
+        const dumpId = 'dump-onboarding-' + Date.now();
+        const dumpRef = doc(db, 'users', user.uid, 'dumps', dumpId);
+        batch.set(dumpRef, sanitize({
+          id: dumpId,
+          title: 'Onboarding Minddump',
+          description: firstDump,
+          createdAt: Date.now(),
+          userId: user.uid,
+          updatedAt: Date.now(),
+          version: 1
+        }));
+      }
+
+      // Update Profile Doc
+      const profileRef = doc(db, 'users', user.uid);
+      batch.set(profileRef, {
+        onboardingComplete: true,
+        adhdProfile,
+        updatedAt: Date.now()
+      }, { merge: true });
+
+      await batch.commit();
+      toast.success('Your systems are fully ready!');
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to configure onboarding selections.');
+    }
+  };
+
+  // Keyboard Quick Capture Shortcut (Ctrl/Cmd + Shift + D)
+  useEffect(() => {
+    const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setTriggerDumpModal(true);
+        setCurrentView("dump");
+        toast.info('Autofocused Brain Dump panel.');
+      }
+    };
+    window.addEventListener('keydown', handleGlobalShortcuts);
+    return () => window.removeEventListener('keydown', handleGlobalShortcuts);
+  }, [toast]);
+
+  // Settings & Confirm modals
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    variant?: 'danger' | 'warning' | 'info';
+    onConfirm: () => void;
+    onCancel: () => void;
+  }>({
+    isOpen: false,
+    title: '',
+    message: '',
+    onConfirm: () => {},
+    onCancel: () => {}
+  });
+
+  const customConfirm = (
+    title: string,
+    message: string,
+    onConfirm: () => void,
+    variant: 'danger' | 'warning' | 'info' = 'danger',
+    confirmLabel: string = 'Confirm',
+    cancelLabel: string = 'Cancel'
+  ) => {
+    setConfirmModal({
+      isOpen: true,
+      title,
+      message,
+      confirmLabel,
+      cancelLabel,
+      variant,
+      onConfirm: () => {
+        onConfirm();
+        setConfirmModal(prev => ({ ...prev, isOpen: false }));
+      },
+      onCancel: () => {
+        setConfirmModal(prev => ({ ...prev, isOpen: false }));
+      }
+    });
+  };
+
+  // Profile Update
+  const handleUpdateProfile = async (updates: any) => {
+    if (!user) return;
+    try {
+      await setDoc(doc(db, 'users', user.uid), updates, { merge: true });
+      toast.success('Settings saved successfully!');
+    } catch (e) {
+      toast.error('Failed to save settings.');
+    }
+  };
+
+  // Account Purge / Data Exporter
+  const handleExportData = () => {
+    const backup = {
+      tasks,
+      routines,
+      journalEntries,
+      notes,
+      focusSessions,
+      dumps,
+      projects,
+      habits,
+      pausedRoutines,
+      exportedAt: new Date().toISOString(),
+      appVersion: '2.0',
+      userId: null // Strip userId for security and clean import
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `loah_backup_${new Date().toISOString().split("T")[0]}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success('Export finished successfully.');
+  };
+
+  const handleDeleteAccount = () => {
+    customConfirm(
+      'Permanently Delete Account?',
+      'WARNING: This will permanently delete your authentication details AND completely erase all stored metrics, journals, tasks, and routines from our cloud databases. This action is 100% irreversible.',
+      async () => {
+        if (!user) return;
+        try {
+          const collections = ['tasks', 'routines', 'journal', 'notes', 'dumps', 'projects', 'habits', 'sessions', 'pausedRoutines'];
+          for (const col of collections) {
+            const querySnapshot = await getDocs(collection(db, 'users', user.uid, col));
+            for (const docSnap of querySnapshot.docs) {
+              await deleteDoc(doc(db, 'users', user.uid, col, docSnap.id));
+            }
+          }
+          await deleteDoc(doc(db, 'users', user.uid));
+          await deleteUser(user);
+          toast.success('Your profile details and credentials have been securely wiped.');
+        } catch (err) {
+          console.error(err);
+          toast.error('Purple purge failed. Sign out and sign in again to clear securely.');
+        }
+      },
+      'danger',
+      'Wipe My Data Forever'
+    );
+  };
 
   // UI Scale State
   const [uiScale, setUiScale] = useState<number>(() =>
@@ -149,40 +485,13 @@ const App: React.FC = () => {
   // Web Worker Ref
   const timerWorkerRef = useRef<Worker | null>(null);
 
-  // --- Persistence Effects ---
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(tasks));
-  }, [tasks]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.ROUTINES, JSON.stringify(routines));
-  }, [routines]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.JOURNAL, JSON.stringify(journalEntries));
-  }, [journalEntries]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(notes));
-  }, [notes]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.SESSIONS, JSON.stringify(focusSessions));
-  }, [focusSessions]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.DUMPS, JSON.stringify(dumps));
-  }, [dumps]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
-  }, [projects]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.HABITS, JSON.stringify(habits));
-  }, [habits]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.PAUSED, JSON.stringify(pausedRoutines));
-  }, [pausedRoutines]);
+  // Persistence scale
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.UI_SCALE, JSON.stringify(uiScale));
   }, [uiScale]);
   useEffect(() => {
-  localStorage.setItem(STORAGE_KEYS.CURRENT_VIEW, JSON.stringify(currentView));
-}, [currentView]);
+    localStorage.setItem(STORAGE_KEYS.CURRENT_VIEW, JSON.stringify(currentView));
+  }, [currentView]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -195,11 +504,10 @@ const App: React.FC = () => {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [activeRoutine]);
 
-  // --- Worker Timer Logic ---
+  // Timer Worker
   useEffect(() => {
     if (typeof Worker !== "undefined") {
       try {
-        // Create a Blob from the inlined worker code
         const blob = new Blob([TIMER_WORKER_CODE], {
           type: "application/javascript",
         });
@@ -216,7 +524,6 @@ const App: React.FC = () => {
           }
         };
 
-        // Cleanup: terminate worker and revoke URL
         return () => {
           timerWorkerRef.current?.terminate();
           URL.revokeObjectURL(workerUrl);
@@ -225,9 +532,8 @@ const App: React.FC = () => {
         console.error("Failed to create worker:", e);
       }
     }
-  }, []); // Run once on mount
+  }, []);
 
-  // Control Worker based on playing state
   useEffect(() => {
     if (activeRoutine && playerState.isPlaying) {
       timerWorkerRef.current?.postMessage("start");
@@ -236,7 +542,7 @@ const App: React.FC = () => {
     }
   }, [activeRoutine, playerState.isPlaying]);
 
-  // --- Reminder System ---
+  // Reminder System (Local fallback checks)
   useEffect(() => {
     const checkReminders = () => {
       const now = Date.now();
@@ -254,10 +560,7 @@ const App: React.FC = () => {
               playSound("REMINDER");
               if (Notification.permission === "granted") {
                 new Notification(`Reminder: ${title}`, {
-                  body:
-                    r.timeOffset === 0
-                      ? "Starting now!"
-                      : `Starting in ${r.timeOffset} minutes.`,
+                  body: r.timeOffset === 0 ? "Starting now!" : `Starting in ${r.timeOffset} minutes.`,
                 });
               } else if (Notification.permission !== "denied") {
                 Notification.requestPermission();
@@ -269,32 +572,20 @@ const App: React.FC = () => {
 
       tasks
         .filter((t) => !t.isCompleted && !t.deletedAt && t.startTime)
-        .forEach((t) =>
-          checkItemReminders(t.id, t.title, t.startTime!, t.reminders)
-        );
+        .forEach((t) => checkItemReminders(t.id, t.title, t.startTime!, t.reminders));
       routines
         .filter((r) => !r.completedAt && !r.deletedAt && r.startTime)
-        .forEach((r) =>
-          checkItemReminders(r.id, r.title, r.startTime!, r.reminders)
-        );
+        .forEach((r) => checkItemReminders(r.id, r.title, r.startTime!, r.reminders));
       projects
         .filter((p) => p.status === "active" && !p.deletedAt)
-        .forEach((p) =>
-          checkItemReminders(p.id, p.title, p.dueDate, p.reminders)
-        );
+        .forEach((p) => checkItemReminders(p.id, p.title, p.dueDate, p.reminders));
     };
 
     const reminderInterval = setInterval(checkReminders, 60000);
     return () => clearInterval(reminderInterval);
   }, [tasks, routines, projects]);
 
-  // --- Sorting & Reordering Handlers ---
-  const handleReorderRoutines = (newOrder: Routine[]) => setRoutines(newOrder);
-  const handleReorderHabits = (newOrder: Habit[]) => setHabits(newOrder);
-  const handleReorderProjects = (newOrder: Project[]) => setProjects(newOrder);
-  const handleReorderNotes = (newOrder: Note[]) => setNotes(newOrder);
-
-  // --- Recurrence Helper ---
+  // Recurrence Generator
   const generateRecurringTasks = (baseTask: Task): Task[] => {
     if (!baseTask.recurrence || !baseTask.startTime) return [baseTask];
 
@@ -327,9 +618,10 @@ const App: React.FC = () => {
         if (!found) break;
       }
 
+      const newId = `${seriesId}-${i}-${Date.now()}`;
       const newTask: Task = {
         ...baseTask,
-        id: `${seriesId}-${i}-${Date.now()}`,
+        id: newId,
         startTime: nextDate.getTime(),
         isCompleted: false,
         seriesId: seriesId,
@@ -346,16 +638,20 @@ const App: React.FC = () => {
     historyOverride?: Record<string, number>
   ): number => {
     const history = historyOverride || habit.history;
-    const { frequency, goal, type } = habit;
+    const { frequency, goal, type, skippedDays = [] } = habit;
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
 
-    const getVal = (d: Date) => history[d.toISOString().split("T")[0]] || 0;
+    const getVal = (d: Date) => {
+      const dateStr = d.toISOString().split("T")[0];
+      if (skippedDays.includes(dateStr)) return -1; // Skip value
+      return history[dateStr] || 0;
+    };
     const isCompleted = (val: number) => {
-      if (val === -1) return false;
+      if (val === -1) return true; // Missed day recovered behaves as completed for streak
       if (type === "elastic") return val >= 1;
       return val >= goal.target;
     };
@@ -420,34 +716,14 @@ const App: React.FC = () => {
     type: "task" | "routine" | "journal" | "note" | "dump" | "project" | "habit"
   ) => {
     const deletedAt = Date.now();
-    if (type === "task")
-      setTasks((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, deletedAt } : t))
-      );
-    if (type === "routine")
-      setRoutines((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, deletedAt } : r))
-      );
-    if (type === "journal")
-      setJournalEntries((prev) =>
-        prev.map((e) => (e.id === id ? { ...e, deletedAt } : e))
-      );
-    if (type === "note")
-      setNotes((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, deletedAt } : n))
-      );
-    if (type === "dump")
-      setDumps((prev) =>
-        prev.map((d) => (d.id === id ? { ...d, deletedAt } : d))
-      );
-    if (type === "project")
-      setProjects((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, deletedAt } : p))
-      );
-    if (type === "habit")
-      setHabits((prev) =>
-        prev.map((h) => (h.id === id ? { ...h, deletedAt } : h))
-      );
+    if (type === "task") updateTask(id, { deletedAt });
+    if (type === "routine") updateRoutine(id, { deletedAt });
+    if (type === "journal") updateJournal(id, { deletedAt });
+    if (type === "note") updateNote(id, { deletedAt });
+    if (type === "dump") updateDump(id, { deletedAt });
+    if (type === "project") updateProject(id, { deletedAt });
+    if (type === "habit") updateHabit(id, { deletedAt });
+    toast.success(`${type.toUpperCase()} moved to Trash.`);
   };
 
   const handleArchive = (
@@ -455,224 +731,123 @@ const App: React.FC = () => {
     type: "task" | "routine" | "journal" | "note" | "dump" | "project" | "habit"
   ) => {
     const archivedAt = Date.now();
-    if (type === "task")
-      setTasks((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, archivedAt } : t))
-      );
-    if (type === "routine")
-      setRoutines((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, archivedAt } : r))
-      );
-    if (type === "journal")
-      setJournalEntries((prev) =>
-        prev.map((e) => (e.id === id ? { ...e, archivedAt } : e))
-      );
-    if (type === "note")
-      setNotes((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, archivedAt } : n))
-      );
-    if (type === "dump")
-      setDumps((prev) =>
-        prev.map((d) => (d.id === id ? { ...d, archivedAt } : d))
-      );
-    if (type === "project")
-      setProjects((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, archivedAt } : p))
-      );
-    if (type === "habit")
-      setHabits((prev) =>
-        prev.map((h) => (h.id === id ? { ...h, archivedAt } : h))
-      );
+    if (type === "task") updateTask(id, { archivedAt });
+    if (type === "routine") updateRoutine(id, { archivedAt });
+    if (type === "journal") updateJournal(id, { archivedAt });
+    if (type === "note") updateNote(id, { archivedAt });
+    if (type === "dump") updateDump(id, { archivedAt });
+    if (type === "project") updateProject(id, { archivedAt });
+    if (type === "habit") updateHabit(id, { archivedAt });
+    toast.success(`${type.toUpperCase()} archived.`);
   };
 
   const handleUnarchive = (
     id: string,
     type: "task" | "routine" | "journal" | "note" | "dump" | "project" | "habit"
   ) => {
-    if (type === "task")
-      setTasks((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, archivedAt: undefined } : t))
-      );
-    if (type === "routine")
-      setRoutines((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, archivedAt: undefined } : r))
-      );
-    if (type === "journal")
-      setJournalEntries((prev) =>
-        prev.map((e) => (e.id === id ? { ...e, archivedAt: undefined } : e))
-      );
-    if (type === "note")
-      setNotes((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, archivedAt: undefined } : n))
-      );
-    if (type === "dump")
-      setDumps((prev) =>
-        prev.map((d) => (d.id === id ? { ...d, archivedAt: undefined } : d))
-      );
-    if (type === "project")
-      setProjects((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, archivedAt: undefined } : p))
-      );
-    if (type === "habit")
-      setHabits((prev) =>
-        prev.map((h) => (h.id === id ? { ...h, archivedAt: undefined } : h))
-      );
+    const cleanUpdate = { archivedAt: undefined } as any;
+    if (type === "task") updateTask(id, cleanUpdate);
+    if (type === "routine") updateRoutine(id, cleanUpdate);
+    if (type === "journal") updateJournal(id, cleanUpdate);
+    if (type === "note") updateNote(id, cleanUpdate);
+    if (type === "dump") updateDump(id, cleanUpdate);
+    if (type === "project") updateProject(id, cleanUpdate);
+    if (type === "habit") updateHabit(id, cleanUpdate);
+    toast.success(`${type.toUpperCase()} unarchived.`);
   };
-
-  // Add these wrapper functions inside your App component (before the return)
-
-  const handleArchiveProject = (id: string) => handleArchive(id, "project");
-  const handleUnarchiveProject = (id: string) => handleUnarchive(id, "project");
-
-  const handleArchiveTask = (id: string) => handleArchive(id, "task");
-  const handleUnarchiveTask = (id: string) => handleUnarchive(id, "task");
-
-  const handleArchiveRoutine = (id: string) => handleArchive(id, "routine");
-  const handleUnarchiveRoutine = (id: string) => handleUnarchive(id, "routine");
-
-  const handleArchiveNote = (id: string) => handleArchive(id, "note");
-  const handleUnarchiveNote = (id: string) => handleUnarchive(id, "note");
-
-  const handleArchiveDump = (id: string) => handleArchive(id, "dump");
-  const handleUnarchiveDump = (id: string) => handleUnarchive(id, "dump");
-
-  const handleArchiveHabit = (id: string) => handleArchive(id, "habit");
-  const handleUnarchiveHabit = (id: string) => handleUnarchive(id, "habit");
-
-  const handleArchiveEntry = (id: string) => handleArchive(id, "journal");
-  const handleUnarchiveEntry = (id: string) => handleUnarchive(id, "journal");
 
   const handleRestore = (
     id: string,
     type: "task" | "routine" | "journal" | "note" | "dump" | "project" | "habit"
   ) => {
-    if (type === "task")
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? { ...t, deletedAt: undefined, archivedAt: undefined }
-            : t
-        )
-      );
-    if (type === "routine")
-      setRoutines((prev) =>
-        prev.map((r) =>
-          r.id === id
-            ? { ...r, deletedAt: undefined, archivedAt: undefined }
-            : r
-        )
-      );
-    if (type === "journal")
-      setJournalEntries((prev) =>
-        prev.map((e) =>
-          e.id === id
-            ? { ...e, deletedAt: undefined, archivedAt: undefined }
-            : e
-        )
-      );
-    if (type === "note")
-      setNotes((prev) =>
-        prev.map((n) =>
-          n.id === id
-            ? { ...n, deletedAt: undefined, archivedAt: undefined }
-            : n
-        )
-      );
-    if (type === "dump")
-      setDumps((prev) =>
-        prev.map((d) =>
-          d.id === id
-            ? { ...d, deletedAt: undefined, archivedAt: undefined }
-            : d
-        )
-      );
-    if (type === "project")
-      setProjects((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? { ...p, deletedAt: undefined, archivedAt: undefined }
-            : p
-        )
-      );
-    if (type === "habit")
-      setHabits((prev) =>
-        prev.map((h) =>
-          h.id === id
-            ? { ...h, deletedAt: undefined, archivedAt: undefined }
-            : h
-        )
-      );
+    const cleanRestore = { deletedAt: undefined, archivedAt: undefined } as any;
+    if (type === "task") updateTask(id, cleanRestore);
+    if (type === "routine") updateRoutine(id, cleanRestore);
+    if (type === "journal") updateJournal(id, cleanRestore);
+    if (type === "note") updateNote(id, cleanRestore);
+    if (type === "dump") updateDump(id, cleanRestore);
+    if (type === "project") updateProject(id, cleanRestore);
+    if (type === "habit") updateHabit(id, cleanRestore);
+    toast.success(`${type.toUpperCase()} restored successfully.`);
   };
 
   const handleHardDelete = (
     id: string,
     type: "task" | "routine" | "journal" | "note" | "dump" | "project" | "habit"
   ) => {
-    if (type === "task") setTasks((prev) => prev.filter((t) => t.id !== id));
-    if (type === "routine")
-      setRoutines((prev) => prev.filter((r) => r.id !== id));
-    if (type === "journal")
-      setJournalEntries((prev) => prev.filter((e) => e.id !== id));
-    if (type === "note") setNotes((prev) => prev.filter((n) => n.id !== id));
-    if (type === "dump") setDumps((prev) => prev.filter((d) => d.id !== id));
-    if (type === "project") {
-      setProjects((prev) => prev.filter((p) => p.id !== id));
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.projectId === id ? { ...t, projectId: undefined } : t
-        )
-      );
-    }
-    if (type === "habit") setHabits((prev) => prev.filter((h) => h.id !== id));
+    customConfirm(
+      `Delete ${type} forever?`,
+      `Are you absolutely sure you want to permanently erase this ${type}? This action cannot be undone.`,
+      async () => {
+        if (type === "task") await removeTask(id);
+        if (type === "routine") await removeRoutine(id);
+        if (type === "journal") await removeJournal(id);
+        if (type === "note") await removeNote(id);
+        if (type === "dump") await removeDump(id);
+        if (type === "project") {
+          await removeProject(id);
+          // Detach tasks linked to project
+          tasks.filter(t => t.projectId === id).forEach(t => updateTask(t.id, { projectId: undefined }));
+        }
+        if (type === "habit") await removeHabit(id);
+        toast.success(`${type.toUpperCase()} permanently deleted.`);
+      }
+    );
   };
 
-  // --- Specific CUD Handlers with Recurrence ---
+  // CRUD actions consuming Firestore
   const handleAddTask = (task: Task) => {
     if (task.recurrence && task.recurrence.instancesToGenerate > 1) {
       const generated = generateRecurringTasks(task);
-      setTasks((prev) => [...generated.reverse(), ...prev]);
+      generated.forEach(t => addTask(t));
     } else {
-      setTasks((prev) => [task, ...prev]);
+      addTask(task);
     }
+    toast.success('Task created.');
   };
 
-  const handleUpdateTask = (task: Task) =>
-    setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
+  const handleUpdateTask = (task: Task) => updateTask(task.id, task);
   const handleDeleteTask = (id: string) => handleSoftDelete(id, "task");
 
-  const handleAddRoutine = (routine: Routine) =>
-    setRoutines((prev) => [...prev, routine]);
-  const handleUpdateRoutine = (routine: Routine) =>
-    setRoutines((prev) => prev.map((r) => (r.id === routine.id ? routine : r)));
+  const handleAddRoutine = (routine: Routine) => {
+    addRoutine(routine);
+    toast.success('Routine created.');
+  };
+  const handleUpdateRoutine = (routine: Routine) => updateRoutine(routine.id, routine);
   const handleDeleteRoutine = (id: string) => handleSoftDelete(id, "routine");
 
-  const handleAddJournalEntry = (entry: JournalEntry) =>
-    setJournalEntries((prev) => [entry, ...prev]);
-  const handleUpdateJournalEntry = (entry: JournalEntry) =>
-    setJournalEntries((prev) =>
-      prev.map((e) => (e.id === entry.id ? entry : e))
-    );
-  const handleDeleteJournalEntry = (id: string) =>
-    handleSoftDelete(id, "journal");
+  const handleAddJournalEntry = (entry: JournalEntry) => {
+    addJournal(entry);
+    toast.success('Journal entry saved.');
+  };
+  const handleUpdateJournalEntry = (entry: JournalEntry) => updateJournal(entry.id, entry);
+  const handleDeleteJournalEntry = (id: string) => handleSoftDelete(id, "journal");
 
-  const handleAddNote = (note: Note) => setNotes((prev) => [note, ...prev]);
-  const handleUpdateNote = (note: Note) =>
-    setNotes((prev) => prev.map((n) => (n.id === note.id ? note : n)));
+  const handleAddNote = (note: Note) => {
+    addNote(note);
+    toast.success('Note saved.');
+  };
+  const handleUpdateNote = (note: Note) => updateNote(note.id, note);
   const handleDeleteNote = (id: string) => handleSoftDelete(id, "note");
 
-  const handleAddDump = (dump: Dump) => setDumps((prev) => [dump, ...prev]);
+  const handleAddDump = (dump: Dump) => {
+    addDump(dump);
+    toast.success('Mind dump stored.');
+  };
   const handleDeleteDump = (id: string) => handleSoftDelete(id, "dump");
 
-  const handleAddProject = (project: Project) =>
-    setProjects((prev) => [project, ...prev]);
-  const handleUpdateProject = (project: Project) =>
-    setProjects((prev) => prev.map((p) => (p.id === project.id ? project : p)));
+  const handleAddProject = (project: Project) => {
+    addProject(project);
+    toast.success('Project created.');
+  };
+  const handleUpdateProject = (project: Project) => updateProject(project.id, project);
   const handleDeleteProject = (id: string) => handleSoftDelete(id, "project");
 
-  const handleAddHabit = (habit: Habit) =>
-    setHabits((prev) => [habit, ...prev]);
-  const handleUpdateHabit = (habit: Habit) =>
-    setHabits((prev) => prev.map((h) => (h.id === habit.id ? habit : h)));
+  const handleAddHabit = (habit: Habit) => {
+    addHabit(habit);
+    toast.success('Elastic habit created.');
+  };
+  const handleUpdateHabit = (habit: Habit) => updateHabit(habit.id, habit);
   const handleDeleteHabit = (id: string) => handleSoftDelete(id, "habit");
 
   const handleUpdateHabitProgress = (
@@ -680,19 +855,15 @@ const App: React.FC = () => {
     date: string,
     value: number
   ) => {
-    setHabits((prev) =>
-      prev.map((h) => {
-        if (h.id === habitId) {
-          const newHistory = { ...h.history };
-          if (value === 0) delete newHistory[date];
-          else newHistory[date] = value;
+    const habit = habits.find((h) => h.id === habitId);
+    if (habit) {
+      const newHistory = { ...habit.history };
+      if (value === 0) delete newHistory[date];
+      else newHistory[date] = value;
 
-          const newStreak = calculateHabitStreak({ ...h, history: newHistory });
-          return { ...h, history: newHistory, streak: newStreak };
-        }
-        return h;
-      })
-    );
+      const newStreak = calculateHabitStreak({ ...habit, history: newHistory });
+      updateHabit(habitId, { history: newHistory, streak: newStreak });
+    }
   };
 
   const convertDumpToTask = (dump: Dump) => {
@@ -714,8 +885,14 @@ const App: React.FC = () => {
 
   const handleConvertComplete = () => {
     if (convertingDump) {
-      handleDeleteDump(convertingDump.id);
+      // Soft delete dump and clear draft
+      updateDump(convertingDump.id, {
+        deletedAt: Date.now(),
+        convertedAt: Date.now(),
+        convertedTo: currentView as any
+      });
       setConvertingDump(null);
+      toast.success('Dump successfully converted!');
     }
   };
 
@@ -745,24 +922,25 @@ const App: React.FC = () => {
       isPlaying: true,
       isMinimized: false,
     });
-    setPausedRoutines((prev) => prev.filter((p) => p.id !== paused.id));
+    removePaused(paused.id);
     setCurrentView("routine-player");
   };
 
   const savePausedRoutine = () => {
     if (!activeRoutine) return;
-    const paused: PausedRoutine = {
-      id: Date.now().toString(),
+    const pausedId = 'paused-' + Date.now();
+    addPaused({
+      id: pausedId,
       routine: activeRoutine,
       currentStepIndex: playerState.currentStepIndex,
       timeElapsedInStep: playerState.timeElapsedInStep,
       stepLogs: playerState.stepLogs,
       steps: playerState.steps,
       pausedAt: Date.now(),
-    };
-    setPausedRoutines((prev) => [paused, ...prev]);
+    });
     setActiveRoutine(null);
     setCurrentView("routines");
+    toast.success('Routine paused & saved successfully.');
   };
 
   const scheduleRoutine = (templateId: string, startTime: number) => {
@@ -770,19 +948,18 @@ const App: React.FC = () => {
     if (!template) return;
     const newInstance: Routine = {
       ...template,
-      id: Date.now().toString(),
+      id: 'routine-inst-' + Date.now(),
       type: "once",
       startTime: startTime,
       title: template.title,
     };
-    setRoutines((prev) => [...prev, newInstance]);
+    addRoutine(newInstance);
   };
 
   const scheduleHabit = (habitId: string, startTime: number) => {
     const habit = habits.find((h) => h.id === habitId);
     if (!habit) return;
-    const duration =
-      habit.goal.type === "duration" ? habit.goal.target * 60 : 900;
+    const duration = habit.goal.type === "duration" ? habit.goal.target * 60 : 900;
     const newRoutine: Routine = {
       id: `habit-${habit.id}-${Date.now()}`,
       title: habit.title,
@@ -798,16 +975,16 @@ const App: React.FC = () => {
         },
       ],
     };
-    setRoutines((prev) => [...prev, newRoutine]);
+    addRoutine(newRoutine);
   };
 
   const unscheduleItem = (id: string, type: "task" | "routine") => {
     if (type === "task") {
       const task = tasks.find((t) => t.id === id);
-      if (task) handleUpdateTask({ ...task, startTime: undefined });
+      if (task) updateTask(id, { startTime: undefined });
     } else {
       const routine = routines.find((r) => r.id === id);
-      if (routine) handleUpdateRoutine({ ...routine, startTime: undefined });
+      if (routine) updateRoutine(id, { startTime: undefined });
     }
   };
 
@@ -900,8 +1077,8 @@ const App: React.FC = () => {
     const actualDuration = logs.reduce((acc, l) => acc + l.actualDuration, 0);
     setActiveRoutine(null);
 
-    const newSession: FocusSession = {
-      id: Date.now().toString(),
+    // Save session atomically via useFirestoreCollection add
+    const newSession: Omit<FocusSession, 'id'> = {
       routineId: routine.id,
       routineTitle: routine.title,
       startTime: Date.now() - actualDuration * 1000,
@@ -909,26 +1086,16 @@ const App: React.FC = () => {
       durationSeconds: actualDuration,
       completedSteps: logs.length,
       totalSteps: routine.steps.length,
-      logs: logs, // Save detailed logs in session
+      logs: logs,
     };
-    setFocusSessions((prev) => [newSession, ...prev]);
+    addSession(newSession);
 
     if (routine.type === "once") {
       if (routine.id.startsWith("task-")) {
         const taskId = routine.steps[0].id;
-        setTasks((prev) =>
-          prev.map((t) =>
-            t.id === taskId
-              ? { ...t, isCompleted: true, completedAt: Date.now() }
-              : t
-          )
-        );
+        updateTask(taskId, { isCompleted: true, completedAt: Date.now() });
       } else {
-        setRoutines((prev) =>
-          prev.map((r) =>
-            r.id === routine.id ? { ...r, completedAt: Date.now() } : r
-          )
-        );
+        updateRoutine(routine.id, { completedAt: Date.now() });
       }
     }
 
@@ -946,36 +1113,34 @@ const App: React.FC = () => {
     });
 
     if (Object.keys(habitUpdates).length > 0) {
-      setHabits((prev) =>
-        prev.map((habit) => {
-          if (habitUpdates[habit.id]) {
-            const currentVal = habit.history[todayStr] || 0;
-            const safeCurrentVal = currentVal === -1 ? 0 : currentVal;
-            let newValue = safeCurrentVal;
-            const durationIncrement = habitUpdates[habit.id] / 60;
-            if (habit.type === "elastic")
+      Object.entries(habitUpdates).forEach(([hId, actualDur]) => {
+        const habit = habits.find(h => h.id === hId);
+        if (habit) {
+          const currentVal = habit.history[todayStr] || 0;
+          const safeCurrentVal = currentVal === -1 ? 0 : currentVal;
+          let newValue = safeCurrentVal;
+          const durationIncrement = actualDur / 60;
+          if (habit.type === "elastic")
+            newValue = safeCurrentVal + durationIncrement;
+          else {
+            if (habit.goal.type === "duration")
               newValue = safeCurrentVal + durationIncrement;
-            else {
-              if (habit.goal.type === "duration")
-                newValue = safeCurrentVal + durationIncrement;
-              else newValue = safeCurrentVal + 1;
-            }
-            const newHistory = {
-              ...habit.history,
-              [todayStr]: parseFloat(newValue.toFixed(2)),
-            };
-            const newStreak = calculateHabitStreak({
-              ...habit,
-              history: newHistory,
-            });
-            return { ...habit, history: newHistory, streak: newStreak };
+            else newValue = safeCurrentVal + 1;
           }
-          return habit;
-        })
-      );
+          const newHistory = {
+            ...habit.history,
+            [todayStr]: parseFloat(newValue.toFixed(2)),
+          };
+          const newStreak = calculateHabitStreak({
+            ...habit,
+            history: newHistory,
+          });
+          updateHabit(hId, { history: newHistory, streak: newStreak });
+        }
+      });
     }
 
-    // Go back to Dashboard or previous view
+    toast.success('Sequence finished! Excellent work.');
     setCurrentView("dashboard");
   };
 
@@ -990,27 +1155,23 @@ const App: React.FC = () => {
     }
 
     if (taskId) {
-      setTasks((prev) =>
-        prev.map((t) => {
-          if (t.id === taskId && t.subtasks) {
-            const updatedSubtasks = t.subtasks.map((s) =>
-              s.id === subtaskId ? { ...s, isCompleted: !s.isCompleted } : s
-            );
-            if (activeRoutine && activeRoutine.id === `task-${taskId}`)
-              setActiveRoutine((prevRoutine) =>
-                prevRoutine
-                  ? { ...prevRoutine, subtasks: updatedSubtasks }
-                  : null
-              );
-            return { ...t, subtasks: updatedSubtasks };
-          }
-          return t;
-        })
-      );
+      const task = tasks.find(t => t.id === taskId);
+      if (task && task.subtasks) {
+        const updatedSubtasks = task.subtasks.map((s) =>
+          s.id === subtaskId ? { ...s, isCompleted: !s.isCompleted } : s
+        );
+        updateTask(taskId, { subtasks: updatedSubtasks });
+
+        if (activeRoutine && activeRoutine.id === `task-${taskId}`)
+          setActiveRoutine((prevRoutine) =>
+            prevRoutine
+              ? { ...prevRoutine, subtasks: updatedSubtasks }
+              : null
+          );
+      }
     }
   };
 
-  // Handler to adjust the time of the current step
   const handleTimeAdjustment = (seconds: number) => {
     setPlayerState((prev) => {
       let newElapsed = prev.timeElapsedInStep - seconds;
@@ -1019,7 +1180,6 @@ const App: React.FC = () => {
     });
   };
 
-  // Handler to remove a step from the active sequence (Drag to Library)
   const handleRemoveStep = (index: number) => {
     if (playerState.steps.length <= 1) {
       setActiveRoutine(null);
@@ -1053,23 +1213,28 @@ const App: React.FC = () => {
   };
 
   const exitPlayer = () => {
-    setActiveRoutine(null);
-    setCurrentView("dashboard");
+    customConfirm(
+      'Exit Timer?',
+      'Are you sure you want to exit the timer? Current step progress will be discarded.',
+      () => {
+        setActiveRoutine(null);
+        setCurrentView("dashboard");
+      },
+      'warning',
+      'Discard & Exit'
+    );
   };
 
   const toggleTask = (taskId: string) => {
-    setTasks((prevTasks) => {
-      const task = prevTasks.find((t) => t.id === taskId);
-      if (!task) return prevTasks;
+    const task = tasks.find((t) => t.id === taskId);
+    if (task) {
       const newStatus = !task.isCompleted;
-      let updatedTask = { ...task, isCompleted: newStatus };
-      if (newStatus) {
-        updatedTask.completedAt = Date.now();
-      } else {
-        updatedTask.completedAt = undefined;
-      }
-      return prevTasks.map((t) => (t.id === taskId ? updatedTask : t));
-    });
+      updateTask(taskId, {
+        isCompleted: newStatus,
+        completedAt: newStatus ? Date.now() : undefined
+      });
+      toast.success(newStatus ? 'Task completed!' : 'Task reopened.');
+    }
   };
 
   const handleDeleteActivity = (
@@ -1077,91 +1242,54 @@ const App: React.FC = () => {
     type: "task" | "session" | "journal"
   ) => {
     if (type === "task") toggleTask(id);
-    else if (type === "session")
-      setFocusSessions((prev) => prev.filter((s) => s.id !== id));
+    else if (type === "session") removeSession(id);
     else if (type === "journal") handleDeleteJournalEntry(id);
   };
 
-  const handleExport = () => {
-    const data = {
-      tasks,
-      routines,
-      journalEntries,
-      notes,
-      focusSessions,
-      dumps,
-      projects,
-      habits,
-      pausedRoutines,
-      exportedAt: new Date().toISOString(),
-      version: "1.4",
-      uiScale,
-    };
-    const blob = new Blob([JSON.stringify(data, null, 2)], {
-      type: "application/json",
+  // Reorder index helpers
+  const handleReorderRoutines = (newOrder: Routine[]) => {
+    newOrder.forEach((r, idx) => {
+      updateRoutine(r.id, { version: idx }); // Use version as sorting order
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `lifeflow_backup_${
-      new Date().toISOString().split("T")[0]
-    }.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
-
-  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const content = event.target?.result as string;
-        const data = JSON.parse(content);
-        if (confirm(`Import data? This will replace your current data.`)) {
-          if (Array.isArray(data.tasks)) setTasks(data.tasks);
-          if (Array.isArray(data.routines)) setRoutines(data.routines);
-          if (Array.isArray(data.journalEntries))
-            setJournalEntries(data.journalEntries);
-          if (Array.isArray(data.notes)) setNotes(data.notes);
-          if (Array.isArray(data.focusSessions))
-            setFocusSessions(data.focusSessions);
-          if (Array.isArray(data.dumps)) setDumps(data.dumps);
-          if (Array.isArray(data.projects)) setProjects(data.projects);
-          if (Array.isArray(data.habits)) setHabits(data.habits);
-          if (Array.isArray(data.pausedRoutines))
-            setPausedRoutines(data.pausedRoutines);
-          if (typeof data.uiScale === "number") setUiScale(data.uiScale);
-          alert("Data imported successfully!");
-        }
-      } catch (err) {
-        alert("Failed to import. Invalid file.");
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = "";
+  const handleReorderHabits = (newOrder: Habit[]) => {
+    newOrder.forEach((h, idx) => {
+      updateHabit(h.id, { version: idx });
+    });
+  };
+  const handleReorderProjects = (newOrder: Project[]) => {
+    newOrder.forEach((p, idx) => {
+      updateProject(p.id, { version: idx });
+    });
+  };
+  const handleReorderNotes = (newOrder: Note[]) => {
+    newOrder.forEach((n, idx) => {
+      updateNote(n.id, { version: idx });
+    });
   };
 
   const handleResetApp = () => {
-    if (
-      confirm(
-        "Are you sure you want to reset the app? This will delete ALL data permanently."
-      )
-    ) {
-      if (confirm("This action cannot be undone. Confirm reset?")) {
-        localStorage.clear();
+    customConfirm(
+      'Wipe Database?',
+      'This will securely wipe all sync data. This cannot be undone.',
+      async () => {
+        if (!user) return;
+        const collections = ['tasks', 'routines', 'journal', 'notes', 'dumps', 'projects', 'habits', 'sessions', 'pausedRoutines'];
+        for (const col of collections) {
+          const snapshot = await getDocs(collection(db, 'users', user.uid, col));
+          snapshot.forEach(docSnap => deleteDoc(doc(db, 'users', user.uid, col, docSnap.id)));
+        }
+        toast.success('App database reset.');
         window.location.reload();
       }
-    }
+    );
   };
 
-  const activeTasks = tasks.filter((t) => !t.deletedAt);
-  const activeRoutines = routines.filter((r) => !r.deletedAt);
-  const activeNotes = notes.filter((n) => !n.deletedAt);
-  const activeProjects = projects.filter((p) => !p.deletedAt);
-  const activeHabits = habits.filter((h) => !h.deletedAt);
+  const activeTasks = useMemo(() => tasks.filter((t) => !t.deletedAt), [tasks]);
+  const activeRoutines = useMemo(() => routines.filter((r) => !r.deletedAt), [routines]);
+  const activeNotes = useMemo(() => notes.filter((n) => !n.deletedAt), [notes]);
+  const activeProjects = useMemo(() => projects.filter((p) => !p.deletedAt), [projects]);
+  const activeHabits = useMemo(() => habits.filter((h) => !h.deletedAt), [habits]);
 
   const renderMiniPlayer = () => {
     if (activeRoutine && playerState.isMinimized) {
@@ -1192,225 +1320,294 @@ const App: React.FC = () => {
   };
 
   return (
-    <>
-    {currentView === "home" ? (
-      <Home onNavigate={(view) => setCurrentView(view as ViewState)} />
-    ) : (
-    <Layout
-      currentView={currentView}
-      onViewChange={setCurrentView}
-      miniPlayer={renderMiniPlayer()}
-      uiScale={uiScale}
-      onScaleChange={setUiScale}
-    >
-      {currentView === "routine-player" &&
-        activeRoutine &&
-        !playerState.isMinimized && (
-          <RoutinePlayer
-            routine={activeRoutine}
-            steps={playerState.steps}
-            currentStepIndex={playerState.currentStepIndex}
-            timeElapsedInStep={playerState.timeElapsedInStep}
-            isPlaying={playerState.isPlaying}
-            tasks={activeTasks}
-            habits={activeHabits}
-            onTogglePlay={() =>
-              setPlayerState((prev) => ({
-                ...prev,
-                isPlaying: !prev.isPlaying,
-              }))
-            }
-            onStepComplete={handleStepComplete}
-            onStepsReorder={(newSteps) =>
-              setPlayerState((prev) => ({ ...prev, steps: newSteps }))
-            }
-            onMinimize={() => {
-              setPlayerState((prev) => ({ ...prev, isMinimized: true }));
-              setCurrentView("dashboard");
-            }}
-            onExit={exitPlayer}
-            onSave={savePausedRoutine}
-            onToggleSubtask={toggleTaskSubtask}
-            onAdjustTime={handleTimeAdjustment}
-            onStepRemove={handleRemoveStep}
-          />
+    <AuthGate>
+      <>
+        {/* Onboarding Flow visual overlay */}
+        {profile && !profileLoading && !profile.onboardingComplete && (
+          <OnboardingFlow onComplete={handleOnboardingComplete} />
         )}
 
-      {currentView === "dashboard" && (
-        <Dashboard
-          tasks={activeTasks}
-          routines={activeRoutines}
-          notes={activeNotes}
-          focusSessions={focusSessions}
-          journalEntries={journalEntries}
-          onStartRoutine={startRoutine}
-          onViewChange={setCurrentView}
-          onQuickAction={handleQuickAction}
-          onExport={handleExport}
-          onImport={handleImport}
+        {/* Local Storage Migration Modal */}
+        <ConfirmModal
+          isOpen={migrationModalOpen}
+          title="Migrate Previous Session Data?"
+          message="We detected productivity data from a previous guest session. Would you like to import it to your new secure account?"
+          confirmLabel="Import Data"
+          cancelLabel="Start Fresh"
+          variant="info"
+          onConfirm={handleMigrateData}
+          onCancel={handleStartFresh}
         />
-      )}
-      {currentView === "activity" && (
-        <ActivityModule
-          tasks={tasks}
-          focusSessions={focusSessions}
-          journalEntries={journalEntries}
-          onDeleteActivity={handleDeleteActivity}
-          onBack={() => setCurrentView("dashboard")}
+
+        {/* Global Confirm Modal */}
+        <ConfirmModal
+          isOpen={confirmModal.isOpen}
+          title={confirmModal.title}
+          message={confirmModal.message}
+          confirmLabel={confirmModal.confirmLabel}
+          cancelLabel={confirmModal.cancelLabel}
+          variant={confirmModal.variant}
+          onConfirm={confirmModal.onConfirm}
+          onCancel={confirmModal.onCancel}
         />
-      )}
-      {currentView === "calendar" && (
-        <CalendarModule
-          tasks={activeTasks}
-          routines={activeRoutines}
-          habits={activeHabits}
-          projects={activeProjects}
-          onUpdateTask={handleUpdateTask}
-          focusSessions={focusSessions}
-          onStartTask={startTaskFocus}
-          onScheduleRoutine={scheduleRoutine}
-          onStartRoutine={startRoutine}
-          onUpdateRoutine={handleUpdateRoutine}
-          onScheduleHabit={scheduleHabit}
-          onUnschedule={unscheduleItem}
+
+        {/* Settings Modal */}
+        <AccountSettings
+          isOpen={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          profile={profile}
+          onUpdateProfile={handleUpdateProfile}
+          onExportData={handleExportData}
+          onDeleteAccount={handleDeleteAccount}
         />
-      )}
-      {currentView === "tasks" && (
-        <TaskModule
-          tasks={tasks}
-          projects={activeProjects}
-          onAddTask={handleAddTask}
-          onUpdateTask={handleUpdateTask}
-          onDeleteTask={handleDeleteTask}
-          onStartTask={startTaskFocus}
-          onToggleTask={toggleTask}
-          convertingDump={convertingDump}
-          onClearConvertingDump={() => setConvertingDump(null)}
-          onConvertComplete={handleConvertComplete}
-          onArchiveTask={handleArchiveTask}
-          onUnarchiveTask={handleUnarchiveTask}
-          autoTrigger={triggerTaskModal}
-          onAutoTriggerHandled={() => setTriggerTaskModal(false)}
-        />
-      )}
-      {currentView === "routines" && (
-        <RoutineModule
-          routines={routines}
-          habits={activeHabits}
-          pausedRoutines={pausedRoutines}
-          onAddRoutine={handleAddRoutine}
-          onUpdateRoutine={handleUpdateRoutine}
-          onDeleteRoutine={handleDeleteRoutine}
-          onStartRoutine={startRoutine}
-          onResumeRoutine={resumePausedRoutine}
-          onDiscardPaused={(id) =>
-            setPausedRoutines((prev) => prev.filter((p) => p.id !== id))
-          }
-          tasks={activeTasks}
-          onArchiveRoutine={handleArchiveRoutine}
-          onUnarchiveRoutine={handleUnarchiveRoutine}
-          onReorder={handleReorderRoutines}
-        />
-      )}
-      {currentView === "notes" && (
-        <NotesModule
-          notes={notes}
-          onAddNote={handleAddNote}
-          onUpdateNote={handleUpdateNote}
-          onDeleteNote={handleDeleteNote}
-          convertingDump={convertingDump}
-          onClearConvertingDump={() => setConvertingDump(null)}
-          onConvertComplete={handleConvertComplete}
-          onArchiveNote={handleArchiveNote}
-          onUnarchiveNote={handleUnarchiveNote}
-          onReorder={handleReorderNotes}
-        />
-      )}
-      {currentView === "journal" && (
-        <JournalModule
-          entries={journalEntries}
-          onAddEntry={handleAddJournalEntry}
-          onUpdateEntry={handleUpdateJournalEntry}
-          onDeleteEntry={handleDeleteJournalEntry}
-          clearPrompt={() => setJournalPrompt("")}
-          initialContent={journalPrompt}
-          convertingDump={convertingDump}
-          onClearConvertingDump={() => setConvertingDump(null)}
-          onConvertComplete={handleConvertComplete}
-          onArchiveEntry={handleArchiveEntry}
-          onUnarchiveEntry={handleUnarchiveEntry}
-          autoTrigger={triggerJournalModal}
-          onAutoTriggerHandled={() => setTriggerJournalModal(false)}
-        />
-      )}
-      {currentView === "trash" && (
-        <RestoreModule
-          tasks={tasks}
-          routines={routines}
-          journalEntries={journalEntries}
-          notes={notes}
-          dumps={dumps}
-          projects={projects}
-          habits={habits}
-          onRestore={handleRestore}
-          onDeleteForever={handleHardDelete}
-          onExport={handleExport}
-          onImport={handleImport}
-          onReset={handleResetApp}
-        />
-      )}
-      {currentView === "dump" && (
-        <BrainDumpModule
-          dumps={dumps}
-          onAddDump={handleAddDump}
-          onDeleteDump={handleDeleteDump}
-          onConvertToTask={convertDumpToTask}
-          onConvertToNote={convertDumpToNote}
-          onConvertToJournal={convertDumpToJournal}
-          onConvertToProject={convertDumpToProject}
-          onArchiveDump={handleArchiveDump}
-          onUnarchiveDump={handleUnarchiveDump}
-          autoTrigger={triggerDumpModal}
-          onAutoTriggerHandled={() => setTriggerDumpModal(false)}
-        />
-      )}
-      {currentView === "projects" && (
-        <ProjectModule
-          projects={projects}
-          tasks={tasks}
-          focusSessions={focusSessions}
-          onAddProject={handleAddProject}
-          onUpdateProject={handleUpdateProject}
-          onDeleteProject={handleDeleteProject}
-          convertingDump={convertingDump}
-          onClearConvertingDump={() => setConvertingDump(null)}
-          onConvertComplete={handleConvertComplete}
-          onArchiveProject={handleArchiveProject} // Now correct type
-          onUnarchiveProject={handleUnarchiveProject} // Now correct type
-          onAddTask={handleAddTask}
-          onUpdateTask={handleUpdateTask}
-          onDeleteTask={handleDeleteTask}
-          onStartTask={startTaskFocus}
-          onToggleTask={toggleTask}
-          onReorder={handleReorderProjects}
-        />
-      )}
-      {currentView === "habits" && (
-        <HabitModule
-          habits={habits}
-          onAddHabit={handleAddHabit}
-          onUpdateHabit={handleUpdateHabit}
-          onDeleteHabit={handleDeleteHabit}
-          onArchiveHabit={handleArchiveHabit}
-          onUnarchiveHabit={handleUnarchiveHabit}
-          onUpdateProgress={handleUpdateHabitProgress}
-          onStartFocus={startHabitFocus}
-          onReorder={handleReorderHabits}
-        />
-      )}
-    </Layout>
-    )}
-  </>
+
+        {currentView === "home" ? (
+          <Home onNavigate={(view) => setCurrentView(view as ViewState)} />
+        ) : (
+          <Layout
+            currentView={currentView}
+            onViewChange={setCurrentView}
+            miniPlayer={renderMiniPlayer()}
+            uiScale={uiScale}
+            onScaleChange={setUiScale}
+            syncIndicator={<SyncIndicator isSyncing={isAnySyncing} />}
+            onSettingsClick={() => setSettingsOpen(true)}
+            userProfile={profile}
+            onSignOut={() => signOut(auth)}
+          >
+            {currentView === "routine-player" && activeRoutine && !playerState.isMinimized && (
+              <ErrorBoundary>
+                <RoutinePlayer
+                  routine={activeRoutine}
+                  steps={playerState.steps}
+                  currentStepIndex={playerState.currentStepIndex}
+                  timeElapsedInStep={playerState.timeElapsedInStep}
+                  isPlaying={playerState.isPlaying}
+                  tasks={activeTasks}
+                  habits={activeHabits}
+                  onTogglePlay={() => setPlayerState((prev) => ({ ...prev, isPlaying: !prev.isPlaying }))}
+                  onStepComplete={handleStepComplete}
+                  onStepsReorder={(newSteps) => setPlayerState((prev) => ({ ...prev, steps: newSteps }))}
+                  onMinimize={() => {
+                    setPlayerState((prev) => ({ ...prev, isMinimized: true }));
+                    setCurrentView("dashboard");
+                  }}
+                  onExit={exitPlayer}
+                  onSave={savePausedRoutine}
+                  onToggleSubtask={toggleTaskSubtask}
+                  onAdjustTime={handleTimeAdjustment}
+                  onStepRemove={handleRemoveStep}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "dashboard" && (
+              <ErrorBoundary>
+                <Dashboard
+                  tasks={activeTasks}
+                  routines={activeRoutines}
+                  notes={activeNotes}
+                  focusSessions={focusSessions}
+                  journalEntries={journalEntries}
+                  onStartRoutine={startRoutine}
+                  onViewChange={setCurrentView}
+                  onQuickAction={handleQuickAction}
+                  onExport={handleExportData}
+                  onImport={() => {}}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "activity" && (
+              <ErrorBoundary>
+                <ActivityModule
+                  tasks={tasks}
+                  focusSessions={focusSessions}
+                  journalEntries={journalEntries}
+                  onDeleteActivity={handleDeleteActivity}
+                  onBack={() => setCurrentView("dashboard")}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "calendar" && (
+              <ErrorBoundary>
+                <CalendarModule
+                  tasks={activeTasks}
+                  routines={activeRoutines}
+                  habits={activeHabits}
+                  projects={activeProjects}
+                  onUpdateTask={handleUpdateTask}
+                  focusSessions={focusSessions}
+                  onStartTask={startTaskFocus}
+                  onScheduleRoutine={scheduleRoutine}
+                  onStartRoutine={startRoutine}
+                  onUpdateRoutine={handleUpdateRoutine}
+                  onScheduleHabit={scheduleHabit}
+                  onUnschedule={unscheduleItem}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "tasks" && (
+              <ErrorBoundary>
+                <TaskModule
+                  tasks={tasks}
+                  projects={activeProjects}
+                  onAddTask={handleAddTask}
+                  onUpdateTask={handleUpdateTask}
+                  onDeleteTask={handleDeleteTask}
+                  onStartTask={startTaskFocus}
+                  onToggleTask={toggleTask}
+                  convertingDump={convertingDump}
+                  onClearConvertingDump={() => setConvertingDump(null)}
+                  onConvertComplete={handleConvertComplete}
+                  onArchiveTask={handleArchive}
+                  onUnarchiveTask={handleUnarchive}
+                  autoTrigger={triggerTaskModal}
+                  onAutoTriggerHandled={() => setTriggerTaskModal(false)}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "routines" && (
+              <ErrorBoundary>
+                <RoutineModule
+                  routines={routines}
+                  habits={activeHabits}
+                  pausedRoutines={pausedRoutines}
+                  onAddRoutine={handleAddRoutine}
+                  onUpdateRoutine={handleUpdateRoutine}
+                  onDeleteRoutine={handleDeleteRoutine}
+                  onStartRoutine={startRoutine}
+                  onResumeRoutine={resumePausedRoutine}
+                  onDiscardPaused={(id) => removePaused(id)}
+                  tasks={activeTasks}
+                  onArchiveRoutine={handleArchive}
+                  onUnarchiveRoutine={handleUnarchive}
+                  onReorder={handleReorderRoutines}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "notes" && (
+              <ErrorBoundary>
+                <NotesModule
+                  notes={notes}
+                  onAddNote={handleAddNote}
+                  onUpdateNote={handleUpdateNote}
+                  onDeleteNote={handleDeleteNote}
+                  convertingDump={convertingDump}
+                  onClearConvertingDump={() => setConvertingDump(null)}
+                  onConvertComplete={handleConvertComplete}
+                  onArchiveNote={handleArchive}
+                  onUnarchiveNote={handleUnarchive}
+                  onReorder={handleReorderNotes}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "journal" && (
+              <ErrorBoundary>
+                <JournalModule
+                  entries={journalEntries}
+                  onAddEntry={handleAddJournalEntry}
+                  onUpdateEntry={handleUpdateJournalEntry}
+                  onDeleteEntry={handleDeleteJournalEntry}
+                  clearPrompt={() => setJournalPrompt("")}
+                  initialContent={journalPrompt}
+                  convertingDump={convertingDump}
+                  onClearConvertingDump={() => setConvertingDump(null)}
+                  onConvertComplete={handleConvertComplete}
+                  onArchiveEntry={handleArchive}
+                  onUnarchiveEntry={handleUnarchive}
+                  autoTrigger={triggerJournalModal}
+                  onAutoTriggerHandled={() => setTriggerJournalModal(false)}
+                  adhdProfile={profile?.adhdProfile || []}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "trash" && (
+              <ErrorBoundary>
+                <RestoreModule
+                  tasks={tasks}
+                  routines={routines}
+                  journalEntries={journalEntries}
+                  notes={notes}
+                  dumps={dumps}
+                  projects={projects}
+                  habits={habits}
+                  onRestore={handleRestore}
+                  onDeleteForever={handleHardDelete}
+                  onExport={handleExportData}
+                  onImport={() => {}}
+                  onReset={handleResetApp}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "dump" && (
+              <ErrorBoundary>
+                <BrainDumpModule
+                  dumps={dumps}
+                  onAddDump={handleAddDump}
+                  onDeleteDump={handleDeleteDump}
+                  onConvertToTask={convertDumpToTask}
+                  onConvertToNote={convertDumpToNote}
+                  onConvertToJournal={convertDumpToJournal}
+                  onConvertToProject={convertDumpToProject}
+                  onArchiveDump={handleArchive}
+                  onUnarchiveDump={handleUnarchive}
+                  autoTrigger={triggerDumpModal}
+                  onAutoTriggerHandled={() => setTriggerDumpModal(false)}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "projects" && (
+              <ErrorBoundary>
+                <ProjectModule
+                  projects={projects}
+                  tasks={tasks}
+                  focusSessions={focusSessions}
+                  onAddProject={handleAddProject}
+                  onUpdateProject={handleUpdateProject}
+                  onDeleteProject={handleDeleteProject}
+                  convertingDump={convertingDump}
+                  onClearConvertingDump={() => setConvertingDump(null)}
+                  onConvertComplete={handleConvertComplete}
+                  onArchiveProject={handleArchive}
+                  onUnarchiveProject={handleUnarchive}
+                  onAddTask={handleAddTask}
+                  onUpdateTask={handleUpdateTask}
+                  onDeleteTask={handleDeleteTask}
+                  onStartTask={startTaskFocus}
+                  onToggleTask={toggleTask}
+                  onReorder={handleReorderProjects}
+                />
+              </ErrorBoundary>
+            )}
+
+            {currentView === "habits" && (
+              <ErrorBoundary>
+                <HabitModule
+                  habits={habits}
+                  onAddHabit={handleAddHabit}
+                  onUpdateHabit={handleUpdateHabit}
+                  onDeleteHabit={handleDeleteHabit}
+                  onArchiveHabit={handleArchive}
+                  onUnarchiveHabit={handleUnarchive}
+                  onUpdateProgress={handleUpdateHabitProgress}
+                  onStartFocus={startHabitFocus}
+                  onReorder={handleReorderHabits}
+                />
+              </ErrorBoundary>
+            )}
+          </Layout>
+        )}
+      </>
+    </AuthGate>
   );
 };
 

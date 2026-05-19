@@ -1,5 +1,3 @@
-
-
 export type ViewState = 'home' | 'dashboard' | 'tasks' | 'routines' | 'journal' | 'routine-player' | 'calendar' | 'settings' | 'notes' | 'trash' | 'dump' | 'projects' | 'habits' | 'activity';
 
 export type Priority = 'High' | 'Medium' | 'Low';
@@ -31,13 +29,18 @@ export interface Project {
   dueDate: number;
   color: string;
   status: 'active' | 'completed' | 'on-hold';
-  priority: Priority; // New Field
-  isPinned?: boolean; // New Field
+  priority: Priority;
+  isPinned?: boolean;
   createdAt: number;
   deletedAt?: number;
   archivedAt?: number;
   notes?: Note[]; 
   reminders?: Reminder[];
+  
+  // Firebase sync fields
+  userId?: string;
+  updatedAt?: number;
+  version?: number;
 }
 
 export interface Task {
@@ -54,14 +57,16 @@ export interface Task {
   color?: string; 
   deletedAt?: number; 
   archivedAt?: number; 
-  
   description?: string;
   subtasks?: Subtask[];
-
-  // New Fields
   reminders?: Reminder[];
   recurrence?: RecurrenceConfig;
   seriesId?: string; // Links recurring instances
+
+  // Firebase sync fields
+  userId?: string;
+  updatedAt?: number;
+  version?: number;
 }
 
 export interface RoutineStep {
@@ -78,30 +83,42 @@ export interface Routine {
   steps: RoutineStep[];
   color: string;
   type: 'once' | 'repeatable'; 
-  isPinned?: boolean; // New Field
+  isPinned?: boolean;
   startTime?: number; 
   completedAt?: number; 
   deletedAt?: number; 
   archivedAt?: number; 
   subtasks?: Subtask[];
   reminders?: Reminder[];
+
+  createdAt?: number;
+
+  // Firebase sync fields
+  userId?: string;
+  updatedAt?: number;
+  version?: number;
 }
 
 export interface StepLog {
-    stepId: string;
-    title: string;
-    expectedDuration: number;
-    actualDuration: number;
+  stepId: string;
+  title: string;
+  expectedDuration: number;
+  actualDuration: number;
 }
 
 export interface PausedRoutine {
-    id: string; 
-    routine: Routine;
-    currentStepIndex: number;
-    timeElapsedInStep: number;
-    stepLogs: StepLog[];
-    steps: RoutineStep[]; 
-    pausedAt: number;
+  id: string; 
+  routine: Routine;
+  currentStepIndex: number;
+  timeElapsedInStep: number;
+  stepLogs: StepLog[];
+  steps: RoutineStep[]; 
+  pausedAt: number;
+
+  // Firebase sync fields
+  userId?: string;
+  updatedAt?: number;
+  version?: number;
 }
 
 export type Mood = 'awesome' | 'good' | 'neutral' | 'bad' | 'awful';
@@ -119,6 +136,11 @@ export interface JournalEntry {
   createdAt: number;
   deletedAt?: number; 
   archivedAt?: number; 
+
+  // Firebase sync fields
+  userId?: string;
+  updatedAt?: number;
+  version?: number;
 }
 
 export interface NoteItem {
@@ -140,6 +162,10 @@ export interface Note {
   updatedAt: number;
   deletedAt?: number; 
   archivedAt?: number; 
+
+  // Firebase sync fields
+  userId?: string;
+  version?: number;
 }
 
 export interface Dump {
@@ -149,6 +175,15 @@ export interface Dump {
   createdAt: number;
   deletedAt?: number;
   archivedAt?: number; 
+  
+  // Custom converted fields for soft delete recovery
+  convertedAt?: number;
+  convertedTo?: 'task' | 'note' | 'journal' | 'project';
+
+  // Firebase sync fields
+  userId?: string;
+  updatedAt?: number;
+  version?: number;
 }
 
 export interface FocusSession {
@@ -160,7 +195,12 @@ export interface FocusSession {
   durationSeconds: number; 
   completedSteps: number;
   totalSteps: number;
-  logs?: StepLog[]; // Detailed breakdown
+  logs?: StepLog[];
+
+  // Firebase sync fields
+  userId?: string;
+  updatedAt?: number;
+  version?: number;
 }
 
 // --- Habit Types ---
@@ -183,15 +223,15 @@ export interface HabitGoal {
 }
 
 export interface ElasticTier {
-    label: string;
-    target: number; 
+  label: string;
+  target: number; 
 }
 
 export interface ElasticConfig {
-    unit: string; 
-    mini: ElasticTier;
-    plus: ElasticTier;
-    elite: ElasticTier;
+  unit: string; 
+  mini: ElasticTier;
+  plus: ElasticTier;
+  elite: ElasticTier;
 }
 
 export interface Habit {
@@ -206,11 +246,19 @@ export interface Habit {
   elasticConfig?: ElasticConfig; 
   history: Record<string, number>;
   streak: number;
-  isPinned?: boolean; // New Field
+  isPinned?: boolean;
   createdAt: number;
   deletedAt?: number;
   archivedAt?: number;
   reminders?: Reminder[];
+
+  // Missed habit recovery entries
+  skippedDays?: string[]; // Date strings "YYYY-MM-DD" where streak was recovered
+
+  // Firebase sync fields
+  userId?: string;
+  updatedAt?: number;
+  version?: number;
 }
 
 export interface IconProps {

@@ -25,6 +25,8 @@ import {
   PauseCircle,
   PlayCircle,
   Filter,
+  Trophy,
+  Sparkles,
 } from "lucide-react";
 import { NoteCard, NoteEditorModal } from "./NotesModule";
 
@@ -50,6 +52,7 @@ interface ProjectModuleProps {
 }
 
 const PROJECT_COLORS = [
+  "#5FA8A3", // teal
   "#3b82f6",
   "#8b5cf6",
   "#ec4899",
@@ -58,8 +61,7 @@ const PROJECT_COLORS = [
   "#f59e0b",
   "#10b981",
   "#06b6d4",
-  "#6366f1",
-  "#14b8a6",
+  "#111827", // dark
 ];
 
 export const ProjectModule: React.FC<ProjectModuleProps> = ({
@@ -89,7 +91,6 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
     null
   );
   const [showArchived, setShowArchived] = React.useState(false);
-  // Default filter set to 'active' as requested
   const [statusFilter, setStatusFilter] = React.useState<
     "all" | "active" | "on-hold" | "completed"
   >("active");
@@ -114,7 +115,6 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
 
   const currentViewProjects = showArchived ? archivedProjects : activeProjects;
 
-  // Filter by Status then Sort: Pinned first
   const filteredProjects = React.useMemo(() => {
     let filtered = currentViewProjects;
     if (statusFilter !== "all") {
@@ -125,7 +125,6 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
     );
   }, [currentViewProjects, statusFilter]);
 
-  // Handle Brain Dump Conversion
   React.useEffect(() => {
     if (convertingDump) {
       setTitle(convertingDump.title);
@@ -200,7 +199,6 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
       onAddProject(newProject);
     }
 
-    // Trigger brain dump deletion if applicable
     if (convertingDump && onConvertComplete) {
       onConvertComplete();
     }
@@ -299,63 +297,67 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
           onToggleTask={onToggleTask}
           onUpdateProject={onUpdateProject}
           stats={getProjectStats(project.id)}
+          onArchiveProject={onArchiveProject}
         />
       );
     }
   }
 
   return (
-    <div className="w-full h-full p-6 md:p-8 overflow-y-auto custom-scrollbar pb-24">
-      <div className="flex flex-col gap-6 border-b border-gray-200 pb-6 mb-8">
+    <div className="w-full h-full p-6 md:p-8 overflow-y-auto no-scrollbar pb-24 bg-white">
+      <div className="flex flex-col gap-6 border-b border-gray-100 pb-6 mb-8 bg-white z-10">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <div>
-            <h2 className="text-3xl font-bold text-gray-900 tracking-tight flex items-center gap-3">
-              <Briefcase className="text-black" size={32} /> Projects
-            </h2>
-            {showArchived && (
-              <span className="text-xs font-bold text-orange-500 bg-orange-50 px-2 py-0.5 rounded-full uppercase tracking-wider mt-1 inline-block">
-                Archived View
-              </span>
-            )}
-            {!showArchived && (
-              <p className="text-gray-500 mt-1 hidden md:block">
-                Manage big goals, deadlines, and related tasks.
-              </p>
-            )}
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-[#5FA8A3] rounded-loah flex items-center justify-center text-white shadow-md">
+              <Briefcase size={20} />
+            </div>
+            <div>
+              <h2 className="text-xl font-black text-[#2F4858] tracking-wider leading-none">
+                Projects
+              </h2>
+              {showArchived ? (
+                <span className="text-[9px] font-black text-orange-500 bg-orange-50 px-2 py-0.5 rounded-full uppercase tracking-wider mt-1 inline-block">
+                  Archived Projects
+                </span>
+              ) : (
+                <p className="text-xs text-gray-500 mt-1 font-medium">
+                  Track dynamic project milestones and associated focus logs.
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowArchived(!showArchived)}
-              className={`p-2 rounded-xl transition-all ${
+              className={`p-2 rounded-loah transition-all ${
                 showArchived
                   ? "bg-orange-100 text-orange-600"
-                  : "text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                  : "text-gray-400 hover:text-gray-600 hover:bg-[#F5F7F6]"
               }`}
               title={showArchived ? "View Active" : "View Archive"}
             >
-              <Archive size={20} />
+              <Archive size={18} />
             </button>
             <button
               onClick={() => openModal()}
-              className="bg-black text-white px-3 md:px-6 py-2.5 rounded-xl font-medium shadow-lg hover:bg-gray-800 hover:scale-105 transition-all flex items-center gap-2"
+              className="bg-[#5FA8A3] hover:bg-[#5FA8A3]/90 text-white px-4 py-2.5 rounded-loah font-bold shadow-md transition-all flex items-center gap-2 text-xs active:scale-95"
             >
               <Plus size={18} />{" "}
-              <span className="hidden md:inline">New Project</span>
+              <span>New Project</span>
             </button>
           </div>
         </div>
 
-        {/* Filters */}
-        <div className="flex gap-2 overflow-x-auto custom-scrollbar">
+        <div className="flex gap-2 overflow-x-auto no-scrollbar">
           {["all", "active", "on-hold", "completed"].map((filter) => (
             <button
               key={filter}
               onClick={() => setStatusFilter(filter as any)}
-              className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all whitespace-nowrap ${
+              className={`px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap ${
                 statusFilter === filter
                   ? "bg-black text-white"
-                  : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                  : "bg-[#F5F7F6] text-gray-500 hover:bg-gray-200"
               }`}
             >
               {filter.replace("-", " ")}
@@ -378,10 +380,10 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
               onDragOver={handleDragOver}
               onDrop={(e) => handleDrop(e, project.id)}
               onClick={() => setViewingProjectId(project.id)}
-              className={`bg-white border rounded-2xl p-6 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group cursor-pointer relative overflow-hidden ${
+              className={`bg-white border rounded-loah-xl p-6 hover:shadow-md transition-all group cursor-pointer relative overflow-hidden ${
                 project.isPinned
-                  ? "border-black ring-1 ring-black"
-                  : "border-gray-200"
+                  ? "border-black ring-1 ring-black shadow-sm"
+                  : "border-gray-200 hover:border-[#5FA8A3]/50"
               }`}
             >
               <div
@@ -390,7 +392,7 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
               ></div>
               <div className="flex justify-between items-start mb-4 pl-2">
                 <div>
-                  <h3 className="text-xl font-bold text-gray-900 leading-tight mb-1 flex items-center gap-2">
+                  <h3 className="text-base font-black text-[#2F4858] leading-tight mb-1.5 flex items-center gap-2">
                     {project.title}
                     <div
                       className={`w-2 h-2 rounded-full ${getPriorityColor(
@@ -401,7 +403,7 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                   </h3>
                   <button
                     onClick={(e) => handleCycleStatus(e, project)}
-                    className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border flex items-center gap-1 transition-all hover:opacity-80 active:scale-95 ${
+                    className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded border flex items-center gap-1 transition-all hover:opacity-85 active:scale-95 ${
                       project.status === "completed"
                         ? "bg-green-50 text-green-600 border-green-100"
                         : project.status === "on-hold"
@@ -473,20 +475,20 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                   </button>
                 </div>
               </div>
-              <p className="text-gray-600 text-sm mb-6 pl-2 line-clamp-2 min-h-[2.5em]">
+              <p className="text-xs text-gray-500 mb-6 pl-2 line-clamp-2 min-h-[2.5em] font-light leading-relaxed">
                 {project.description || "No description provided."}
               </p>
-              <div className="space-y-4 pl-2">
+              <div className="space-y-4 pl-2 border-t border-gray-50 pt-4">
                 <div>
                   <div className="flex justify-between items-end mb-1">
-                    <span className="text-xs font-bold text-gray-400 uppercase">
+                    <span className="text-[9px] font-black text-gray-400 uppercase">
                       Progress
                     </span>
-                    <span className="text-xs font-mono font-bold text-gray-700 flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-gray-700 flex items-center gap-1.5">
                       <span>
                         {completedTasks}/{totalTasks} Tasks
                       </span>
-                      <span>|</span>
+                      <span className="text-gray-300">|</span>
                       <span>{progress}%</span>
                     </span>
                   </div>
@@ -502,13 +504,13 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                 </div>
                 <div className="grid grid-cols-2 gap-4 pt-2">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 text-gray-400 text-xs">
+                    <div className="flex items-center gap-1 text-gray-400 text-[10px] font-black uppercase">
                       <Calendar size={12} />
                       <span>Due Date</span>
                     </div>
                     <span
-                      className={`text-sm font-bold ${
-                        isOverdue ? "text-red-500" : "text-gray-800"
+                      className={`text-xs font-bold ${
+                        isOverdue ? "text-red-500 font-black animate-pulse" : "text-gray-800"
                       }`}
                     >
                       {new Date(project.dueDate).toLocaleDateString(undefined, {
@@ -518,11 +520,11 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                     </span>
                   </div>
                   <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 text-gray-400 text-xs">
+                    <div className="flex items-center gap-1 text-gray-400 text-[10px] font-black uppercase">
                       <Clock size={12} />
                       <span>Time Spent</span>
                     </div>
-                    <span className="text-sm font-bold text-gray-800">
+                    <span className="text-xs font-bold text-gray-800">
                       {formatDuration(totalSeconds)}
                     </span>
                   </div>
@@ -533,23 +535,23 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
         })}
 
         {filteredProjects.length === 0 && (
-          <div className="col-span-full py-20 text-center text-gray-400 border-2 border-dashed border-gray-200 rounded-2xl">
-            <Filter size={40} className="mx-auto mb-4 opacity-20" />
-            <p>No projects found in this view.</p>
+          <div className="col-span-full py-20 text-center text-gray-400 border-2 border-dashed border-gray-100 rounded-loah-xl">
+            <Filter size={32} className="mx-auto mb-3 opacity-20 text-[#5FA8A3]" />
+            <p className="text-xs font-medium">No projects found in this view.</p>
           </div>
         )}
       </div>
 
       {isModalOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl flex flex-col">
-            <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center">
-              <h2 className="text-lg font-bold text-gray-900">
+          <div className="bg-white rounded-loah-xl w-full max-w-lg shadow-2xl flex flex-col">
+            <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 rounded-t-loah-xl">
+              <h2 className="text-xs font-black text-gray-500 uppercase tracking-widest">
                 {editingProjectId ? "Edit Project" : "New Project"}
               </h2>
               <button
                 onClick={closeModal}
-                className="p-1 hover:bg-gray-100 rounded-full text-gray-400 hover:text-black"
+                className="p-1.5 hover:bg-gray-200 rounded-full text-gray-400 hover:text-black transition-colors"
               >
                 <X size={20} />
               </button>
@@ -562,7 +564,7 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 focus:outline-none focus:border-black"
+                  className="w-full bg-[#F5F7F6] border border-gray-200 rounded-loah px-4 py-2 focus:outline-none focus:border-black text-xs font-medium"
                   placeholder="e.g. Website Redesign"
                 />
               </div>
@@ -573,7 +575,7 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 focus:outline-none focus:border-black min-h-[80px] resize-none"
+                  className="w-full bg-[#F5F7F6] border border-gray-200 rounded-loah px-4 py-2 focus:outline-none focus:border-black min-h-[80px] resize-none text-xs font-medium"
                   placeholder="Goals, scope, etc."
                 />
               </div>
@@ -586,7 +588,7 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                   <select
                     value={priority}
                     onChange={(e) => setPriority(e.target.value as Priority)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 focus:outline-none focus:border-black"
+                    className="w-full bg-[#F5F7F6] border border-gray-200 rounded-loah px-4 py-2 focus:outline-none focus:border-black text-xs font-bold"
                   >
                     <option value="High">High</option>
                     <option value="Medium">Medium</option>
@@ -600,7 +602,7 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                   <select
                     value={status}
                     onChange={(e) => setStatus(e.target.value as any)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 focus:outline-none focus:border-black"
+                    className="w-full bg-[#F5F7F6] border border-gray-200 rounded-loah px-4 py-2 focus:outline-none focus:border-black text-xs font-bold"
                   >
                     <option value="active">Active</option>
                     <option value="on-hold">On Hold</option>
@@ -618,7 +620,7 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                     type="date"
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 focus:outline-none focus:border-black"
+                    className="w-full bg-[#F5F7F6] border border-gray-200 rounded-loah px-4 py-2 focus:outline-none focus:border-black text-xs font-bold"
                   />
                 </div>
                 <div>
@@ -629,7 +631,7 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                     type="date"
                     value={dueDate}
                     onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 focus:outline-none focus:border-black"
+                    className="w-full bg-[#F5F7F6] border border-gray-200 rounded-loah px-4 py-2 focus:outline-none focus:border-black text-xs font-bold"
                   />
                 </div>
               </div>
@@ -644,7 +646,7 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                       onClick={() => setColor(c)}
                       className={`w-8 h-8 rounded-full transition-transform hover:scale-110 ${
                         color === c
-                          ? "ring-2 ring-offset-2 ring-black scale-110"
+                          ? "ring-2 ring-offset-2 ring-[#5FA8A3] scale-110"
                           : ""
                       }`}
                       style={{ backgroundColor: c }}
@@ -653,16 +655,16 @@ export const ProjectModule: React.FC<ProjectModuleProps> = ({
                 </div>
               </div>
             </div>
-            <div className="p-4 border-t border-gray-100 flex justify-end gap-3">
+            <div className="p-4 border-t border-gray-100 bg-gray-50/50 rounded-b-loah-xl flex justify-end gap-3">
               <button
                 onClick={closeModal}
-                className="px-4 py-2 text-sm font-bold text-gray-500 hover:bg-gray-100 rounded-lg"
+                className="px-5 py-2 text-xs font-bold text-gray-500 hover:bg-gray-200 rounded-loah transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSave}
-                className="px-6 py-2 text-sm font-bold bg-black text-white rounded-lg hover:bg-gray-800"
+                className="px-6 py-2 text-xs font-bold bg-[#5FA8A3] text-white rounded-loah hover:bg-[#5FA8A3]/90 shadow-md transition-all"
               >
                 Save Project
               </button>
@@ -690,6 +692,7 @@ const ProjectDetailView: React.FC<{
   onStartTask: (task: Task) => void;
   onToggleTask: (id: string) => void;
   onUpdateProject: (project: Project) => void;
+  onArchiveProject: (id: string) => void;
 }> = ({
   project,
   tasks,
@@ -701,9 +704,29 @@ const ProjectDetailView: React.FC<{
   onStartTask,
   onToggleTask,
   onUpdateProject,
+  onArchiveProject,
 }) => {
   const [activeTab, setActiveTab] = React.useState<"tasks" | "notes">("tasks");
   const [newTaskTitle, setNewTaskTitle] = React.useState("");
+
+  // Celebratory Overlay States
+  const [isCelebrationOpen, setIsCelebrationOpen] = React.useState(false);
+  const [hasShownCelebration, setHasShownCelebration] = React.useState(false);
+
+  // Trigger celebration once completed
+  React.useEffect(() => {
+    if (
+      stats.progress === 100 &&
+      stats.totalTasks > 0 &&
+      !hasShownCelebration &&
+      project.status !== "completed"
+    ) {
+      setHasShownCelebration(true);
+      setIsCelebrationOpen(true);
+      // Auto complete status
+      onUpdateProject({ ...project, status: "completed" });
+    }
+  }, [stats.progress, stats.totalTasks]);
 
   // Note State
   const [isNoteModalOpen, setIsNoteModalOpen] = React.useState(false);
@@ -712,7 +735,6 @@ const ProjectDetailView: React.FC<{
     Partial<Note> | undefined
   >(undefined);
 
-  // Sort Project Notes: Pinned First, then recent
   const projectNotes = React.useMemo(() => {
     return (project.notes || []).sort((a, b) => {
       if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
@@ -813,22 +835,22 @@ const ProjectDetailView: React.FC<{
   const completedTasks = tasks.filter((t) => t.isCompleted);
 
   return (
-    <div className="w-full h-full flex flex-col bg-white animate-fade-in">
-      <div className="px-8 py-6 border-b border-gray-200 bg-gray-50/50 flex-shrink-0">
+    <div className="w-full h-full flex flex-col bg-white animate-fade-in overflow-hidden relative">
+      <div className="px-8 py-6 border-b border-gray-100 bg-gray-50/50 flex-shrink-0">
         <button
           onClick={onBack}
-          className="flex items-center gap-2 text-gray-500 hover:text-black mb-4 font-medium text-sm transition-colors"
+          className="flex items-center gap-2 text-gray-500 hover:text-black mb-4 font-bold text-xs transition-colors"
         >
-          <ArrowRight size={16} className="rotate-180" /> Back to Projects
+          <ArrowRight size={16} className="rotate-180 text-[#5FA8A3]" /> Back to Projects
         </button>
         <div className="flex flex-col md:flex-row justify-between md:items-end gap-6">
           <div>
             <div className="flex items-center gap-3 mb-2">
-              <h1 className="text-4xl font-bold text-gray-900">
+              <h1 className="text-xl md:text-3xl font-black text-[#2F4858] leading-none">
                 {project.title}
               </h1>
               <span
-                className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border ${
+                className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
                   project.status === "completed"
                     ? "bg-green-50 text-green-600 border-green-200"
                     : "bg-white text-gray-500 border-gray-200"
@@ -837,27 +859,27 @@ const ProjectDetailView: React.FC<{
                 {project.status}
               </span>
             </div>
-            <p className="text-gray-600 max-w-2xl">{project.description}</p>
-            <div className="flex items-center gap-6 mt-6 text-sm font-medium text-gray-500">
+            <p className="text-xs text-gray-500 font-light max-w-xl leading-relaxed">{project.description}</p>
+            <div className="flex items-center gap-6 mt-6 text-xs font-bold text-gray-500">
               <div className="flex items-center gap-2">
-                <Calendar size={16} />
+                <Calendar size={14} className="text-[#5FA8A3]" />
                 <span>
                   {new Date(project.startDate).toLocaleDateString()} -{" "}
                   {new Date(project.dueDate).toLocaleDateString()}
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <Clock size={16} />
-                <span>{(stats.totalSeconds / 3600).toFixed(1)}h Spent</span>
+                <Clock size={14} className="text-[#5FA8A3]" />
+                <span>{(stats.totalSeconds / 3600).toFixed(1)}h Active focus</span>
               </div>
             </div>
           </div>
-          <div className="w-full md:w-64">
-            <div className="flex justify-between text-xs font-bold text-gray-500 uppercase mb-2">
+          <div className="w-full md:w-64 border-t border-gray-100 md:border-none pt-4 md:pt-0">
+            <div className="flex justify-between text-[9px] font-black text-gray-400 uppercase mb-2">
               <span>Progress</span>
               <span>{stats.progress}%</span>
             </div>
-            <div className="h-3 bg-gray-200 rounded-full overflow-hidden">
+            <div className="h-3 bg-gray-100 rounded-full overflow-hidden">
               <div
                 className="h-full transition-all duration-500"
                 style={{
@@ -866,19 +888,19 @@ const ProjectDetailView: React.FC<{
                 }}
               ></div>
             </div>
-            <p className="text-right text-xs text-gray-400 mt-1">
-              {stats.completedTasks}/{stats.totalTasks} Tasks
+            <p className="text-right text-[10px] text-gray-400 mt-1 font-bold">
+              {stats.completedTasks}/{stats.totalTasks} Tasks Completed
             </p>
           </div>
         </div>
       </div>
 
-      <div className="flex px-8 border-b border-gray-200 shrink-0">
+      <div className="flex px-8 border-b border-gray-100 shrink-0">
         <button
           onClick={() => setActiveTab("tasks")}
-          className={`px-6 py-3 text-sm font-bold uppercase tracking-wider border-b-2 transition-colors ${
+          className={`px-6 py-3 text-xs font-black uppercase tracking-widest border-b-2 transition-colors ${
             activeTab === "tasks"
-              ? "border-black text-black"
+              ? "border-black text-black font-black"
               : "border-transparent text-gray-400 hover:text-gray-600"
           }`}
         >
@@ -886,9 +908,9 @@ const ProjectDetailView: React.FC<{
         </button>
         <button
           onClick={() => setActiveTab("notes")}
-          className={`px-6 py-3 text-sm font-bold uppercase tracking-wider border-b-2 transition-colors ${
+          className={`px-6 py-3 text-xs font-black uppercase tracking-widest border-b-2 transition-colors ${
             activeTab === "notes"
-              ? "border-black text-black"
+              ? "border-black text-black font-black"
               : "border-transparent text-gray-400 hover:text-gray-600"
           }`}
         >
@@ -896,39 +918,39 @@ const ProjectDetailView: React.FC<{
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-8 bg-white">
-        <div className="max-w-4xl mx-auto">
+      <div className="flex-1 overflow-y-auto no-scrollbar p-6 md:p-8 bg-white">
+        <div className="max-w-3xl mx-auto pb-20">
           {activeTab === "tasks" && (
             <>
               <div className="flex gap-2 mb-8">
                 <div className="flex-1 relative">
                   <div className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400">
-                    <Plus size={20} />
+                    <Plus size={18} />
                   </div>
                   <input
                     value={newTaskTitle}
                     onChange={(e) => setNewTaskTitle(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && handleQuickAddTask()}
-                    placeholder="Add a task to this project..."
-                    className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-black focus:bg-white transition-all text-lg"
+                    placeholder="Add a milestone task..."
+                    className="w-full pl-12 pr-4 py-3 bg-[#F5F7F6] border border-gray-200 rounded-loah focus:outline-none focus:border-black focus:bg-white transition-all text-xs font-medium"
                   />
                 </div>
                 <button
                   onClick={handleQuickAddTask}
                   disabled={!newTaskTitle.trim()}
-                  className="bg-black text-white px-6 rounded-xl font-bold disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-800 transition-colors"
+                  className="bg-black text-white px-6 rounded-loah text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-800 transition-colors"
                 >
                   Add
                 </button>
               </div>
               <div className="space-y-3 mb-8">
-                <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-4">
+                <h3 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-4">
                   Active Tasks
                 </h3>
                 {pendingTasks.map((task) => (
                   <div
                     key={task.id}
-                    className="flex items-center gap-4 p-4 border border-gray-200 rounded-xl hover:shadow-md transition-all group bg-white"
+                    className="flex items-center gap-4 p-4 border border-gray-100 rounded-loah-xl hover:shadow-sm transition-all group bg-white"
                   >
                     <button
                       onClick={() => onToggleTask(task.id)}
@@ -937,63 +959,64 @@ const ProjectDetailView: React.FC<{
                       <div className="w-5 h-5 border-2 border-current rounded-md"></div>
                     </button>
                     <div className="flex-1">
-                      <span className="font-medium text-gray-900">
+                      <span className="text-xs font-bold text-[#2F4858]">
                         {task.title}
                       </span>
-                      <div className="flex items-center gap-3 mt-1 text-xs text-gray-400">
-                        <span className="uppercase font-bold">
-                          {task.priority}
+                      <div className="flex items-center gap-3 mt-1.5 text-[9px] font-black uppercase text-gray-400">
+                        <span>
+                          {task.priority} Priority
                         </span>
+                        <span className="text-gray-300">|</span>
                         <span>{task.duration}m estimate</span>
                       </div>
                     </div>
                     <div className="opacity-0 group-hover:opacity-100 flex gap-2 transition-opacity">
                       <button
                         onClick={() => onStartTask(task)}
-                        className="p-2 hover:bg-black hover:text-white rounded-lg text-gray-400 transition-colors"
+                        className="p-2 hover:bg-black hover:text-white rounded-loah text-gray-400 transition-colors"
                         title="Focus"
                       >
-                        <Play size={16} />
+                        <Play size={14} fill="currentColor" />
                       </button>
                       <button
                         onClick={() => onDeleteTask(task.id)}
-                        className="p-2 hover:bg-red-50 hover:text-red-500 rounded-lg text-gray-400 transition-colors"
+                        className="p-2 hover:bg-red-50 hover:text-red-500 rounded-loah text-gray-400 transition-colors"
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={14} />
                       </button>
                     </div>
                   </div>
                 ))}
                 {pendingTasks.length === 0 && (
-                  <p className="text-gray-400 italic text-sm">
+                  <p className="text-gray-400 italic text-xs">
                     No active tasks.
                   </p>
                 )}
               </div>
               {completedTasks.length > 0 && (
                 <div className="space-y-3 opacity-60 hover:opacity-100 transition-opacity">
-                  <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-4">
+                  <h3 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-4">
                     Completed
                   </h3>
                   {completedTasks.map((task) => (
                     <div
                       key={task.id}
-                      className="flex items-center gap-4 p-3 border border-gray-100 rounded-xl bg-gray-50"
+                      className="flex items-center gap-4 p-3 border border-gray-100 rounded-loah-xl bg-gray-50"
                     >
                       <button
                         onClick={() => onToggleTask(task.id)}
                         className="text-gray-400"
                       >
-                        <CheckSquare size={20} />
+                        <CheckSquare size={18} />
                       </button>
-                      <span className="font-medium text-gray-500 line-through flex-1">
+                      <span className="text-xs font-medium text-gray-500 line-through flex-1">
                         {task.title}
                       </span>
                       <button
                         onClick={() => onDeleteTask(task.id)}
-                        className="p-2 hover:bg-red-50 hover:text-red-500 rounded-lg text-gray-300 transition-colors"
+                        className="p-2 hover:bg-red-50 hover:text-red-500 rounded-loah text-gray-300 transition-colors"
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={14} />
                       </button>
                     </div>
                   ))}
@@ -1006,9 +1029,9 @@ const ProjectDetailView: React.FC<{
             <div>
               <button
                 onClick={() => openNoteModal()}
-                className="mb-6 w-full border-2 border-dashed border-gray-200 rounded-xl p-4 text-gray-400 font-bold hover:border-black hover:text-black hover:bg-gray-50 transition-all flex items-center justify-center gap-2"
+                className="mb-6 w-full border-2 border-dashed border-gray-200 rounded-loah-xl p-4 text-gray-400 font-bold hover:border-black hover:text-black hover:bg-gray-50 transition-all flex items-center justify-center gap-2 text-xs"
               >
-                <Plus size={20} /> Add Project Note
+                <Plus size={18} /> Add Project Note
               </button>
               <div className="columns-1 sm:columns-2 gap-4 space-y-4">
                 {projectNotes.map((note) => (
@@ -1025,7 +1048,7 @@ const ProjectDetailView: React.FC<{
                   />
                 ))}
                 {projectNotes.length === 0 && (
-                  <p className="text-center col-span-full text-gray-400 py-10 italic">
+                  <p className="text-center col-span-full text-gray-400 py-10 italic text-xs">
                     No private notes for this project yet.
                   </p>
                 )}
@@ -1034,6 +1057,44 @@ const ProjectDetailView: React.FC<{
           )}
         </div>
       </div>
+
+      {/* Celebratory Completion Overlay / Modal */}
+      {isCelebrationOpen && (
+        <div className="fixed inset-0 z-[200] bg-zinc-950/90 backdrop-blur-md flex items-center justify-center p-6 animate-fade-in">
+          <div className="bg-white border border-gray-100 rounded-2xl w-full max-w-sm p-8 shadow-2xl flex flex-col text-center space-y-6 animate-in zoom-in-95 duration-200">
+            <div className="flex flex-col items-center">
+              <div className="w-16 h-16 bg-yellow-50 text-yellow-600 rounded-full flex items-center justify-center mb-4">
+                <Trophy size={36} className="animate-bounce" />
+              </div>
+              <h2 className="text-xl font-black text-[#2F4858] flex items-center gap-1.5">
+                Goal Accomplished! <Sparkles size={18} className="text-yellow-400 animate-pulse" />
+              </h2>
+              <p className="text-xs text-gray-500 font-light mt-1.5 leading-relaxed">
+                Superb momentum! You completed 100% of the milestone milestones planned for <strong className="text-black">{project.title}</strong>.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={() => {
+                  onArchiveProject(project.id);
+                  setIsCelebrationOpen(false);
+                  onBack();
+                }}
+                className="w-full py-2.5 text-xs font-bold text-white bg-black hover:bg-gray-800 rounded-xl transition-all shadow-md active:scale-95 flex items-center justify-center gap-1.5"
+              >
+                <Archive size={14} /> Archive Project
+              </button>
+              <button
+                onClick={() => setIsCelebrationOpen(false)}
+                className="w-full py-2.5 text-xs font-bold text-gray-500 hover:bg-gray-100 rounded-xl transition-all"
+              >
+                Keep in Active List
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isNoteModalOpen && (
         <NoteEditorModal
@@ -1046,3 +1107,4 @@ const ProjectDetailView: React.FC<{
     </div>
   );
 };
+export default ProjectModule;

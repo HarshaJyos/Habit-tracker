@@ -20,6 +20,8 @@ import {
   Layers,
   PlusCircle,
   Minimize2,
+  Sparkles,
+  Trophy,
 } from "lucide-react";
 import { playSound } from "../utils/sounds";
 
@@ -77,6 +79,8 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
   const [isMobileSequenceOpen, setIsMobileSequenceOpen] = React.useState(false);
   const [dragOverIndex, setDragOverIndex] = React.useState<number | null>(null);
   const [isRemoveZoneActive, setIsRemoveZoneActive] = React.useState(false);
+  const [isCompletedOverlayOpen, setIsCompletedOverlayOpen] = React.useState(false);
+  const [reflectionText, setReflectionText] = React.useState("");
 
   // Estimated completion time
   const [estimatedCompletionTime, setEstimatedCompletionTime] =
@@ -126,9 +130,35 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
   const handleStepCompleteInternal = () => {
     if (currentStepIndex >= steps.length - 1) {
       playSound("ROUTINE_COMPLETE");
+      setIsCompletedOverlayOpen(true);
+    } else {
+      onStepComplete();
     }
-    onStepComplete();
   };
+
+  // --- Keyboard Event Listener (Strict ADHD controls) ---
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Avoid firing hotkeys when focused in input/textarea/select elements
+      if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement).tagName)) {
+        return;
+      }
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        handlePlayClick();
+      } else if (e.code === "Enter") {
+        e.preventDefault();
+        handleStepCompleteInternal();
+      } else if (e.code === "Escape") {
+        e.preventDefault();
+        onMinimize();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isPlaying, currentStepIndex, steps]);
 
   const formatTime = (seconds: number) => {
     const absSeconds = Math.abs(seconds);
@@ -137,7 +167,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
     return `${seconds < 0 ? "-" : ""}${m}:${s < 10 ? "0" : ""}${s}`;
   };
 
-  // --- Drag & Drop (unchanged) ---
+  // --- Drag & Drop ---
   const handleDragStart = (
     e: React.DragEvent,
     index: number,
@@ -242,8 +272,8 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
       {/* Top Bar */}
       <div className="h-16 border-b border-zinc-800 flex items-center justify-between px-4 md:px-6 shrink-0 bg-zinc-950 z-20">
         <div className="flex items-center gap-3">
-          <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
-          <span className="text-sm font-bold tracking-widest uppercase text-zinc-300 hidden md:block">
+          <div className="w-2 h-2 rounded-full bg-[#5FA8A3] animate-pulse"></div>
+          <span className="text-xs font-black tracking-widest uppercase text-zinc-300 hidden md:block">
             Focus Session
           </span>
           <span className="text-sm font-bold tracking-tight text-white md:hidden truncate max-w-[120px]">
@@ -253,25 +283,25 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
         <div className="flex gap-2">
           <button
             onClick={onMinimize}
-            className="flex items-center gap-2 text-zinc-400 hover:text-white px-3 py-1.5 hover:bg-zinc-800 rounded-lg transition-colors text-sm font-medium"
-            title="Minimize"
+            className="flex items-center gap-2 text-zinc-400 hover:text-white px-3 py-1.5 hover:bg-zinc-800 rounded-lg transition-colors text-xs font-bold"
+            title="Minimize (Esc)"
           >
-            <Minimize2 size={18} /> <span className="hidden md:inline">Minimize</span>
+            <Minimize2 size={16} /> <span className="hidden md:inline">Minimize</span>
           </button>
           <div className="w-px h-6 bg-zinc-800 mx-1 self-center hidden md:block"></div>
           <button
             onClick={onSave}
-            className="flex items-center gap-2 text-zinc-400 hover:text-white px-3 py-1.5 hover:bg-zinc-800 rounded-lg transition-colors text-sm font-medium"
+            className="flex items-center gap-2 text-zinc-400 hover:text-white px-3 py-1.5 hover:bg-zinc-800 rounded-lg transition-colors text-xs font-bold"
             title="Save & Quit"
           >
-            <PauseCircle size={18} /> <span className="hidden md:inline">Save & Quit</span>
+            <PauseCircle size={16} /> <span className="hidden md:inline">Save & Quit</span>
           </button>
           <button
             onClick={onExit}
-            className="flex items-center gap-2 text-zinc-400 hover:text-red-400 px-3 py-1.5 hover:bg-zinc-800 rounded-lg transition-colors text-sm font-medium"
+            className="flex items-center gap-2 text-zinc-400 hover:text-red-400 px-3 py-1.5 hover:bg-zinc-800 rounded-lg transition-colors text-xs font-bold"
             title="Cancel"
           >
-            <X size={18} /> <span className="hidden md:inline">Cancel</span>
+            <X size={16} /> <span className="hidden md:inline">Cancel</span>
           </button>
         </div>
       </div>
@@ -280,7 +310,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
         {/* LEFT PANEL: Library & Trash */}
         <div className="hidden lg:flex flex-col w-72 border-r border-zinc-800 bg-zinc-950/50">
           <div className="p-4 border-b border-zinc-800">
-            <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-wider mb-4">
+            <h3 className="text-[10px] font-black text-zinc-500 uppercase tracking-widest mb-4">
               Library
             </h3>
             <div
@@ -294,7 +324,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
               onDrop={handleRemoveDrop}
             >
               <Trash2 size={20} className="mx-auto mb-2" />
-              <span className="text-[10px] font-bold uppercase tracking-wider">
+              <span className="text-[9px] font-bold uppercase tracking-wider">
                 Drag steps here to remove
               </span>
             </div>
@@ -302,7 +332,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
 
           <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar">
             <div>
-              <h4 className="text-[10px] font-bold text-zinc-600 uppercase mb-2">
+              <h4 className="text-[10px] font-black text-zinc-600 uppercase mb-2">
                 Tasks
               </h4>
               <div className="space-y-2">
@@ -317,8 +347,8 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
                       }
                       className="bg-zinc-900 border border-zinc-800 p-3 rounded-lg text-sm text-zinc-300 hover:bg-zinc-800 cursor-grab active:cursor-grabbing hover:border-zinc-700 transition-all"
                     >
-                      <div className="truncate font-medium">{task.title}</div>
-                      <div className="text-xs text-zinc-500 mt-1 flex items-center gap-1">
+                      <div className="truncate font-bold text-xs">{task.title}</div>
+                      <div className="text-[10px] text-zinc-500 mt-1.5 flex items-center gap-1">
                         <Clock size={10} /> {task.duration || 30}m
                       </div>
                     </div>
@@ -327,7 +357,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
             </div>
 
             <div>
-              <h4 className="text-[10px] font-bold text-zinc-600 uppercase mb-2">
+              <h4 className="text-[10px] font-black text-zinc-600 uppercase mb-2">
                 Habits
               </h4>
               <div className="space-y-2">
@@ -344,7 +374,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
                       className="w-2 h-2 rounded-full"
                       style={{ backgroundColor: habit.color }}
                     ></div>
-                    <div className="truncate font-medium">{habit.title}</div>
+                    <div className="truncate font-bold text-xs">{habit.title}</div>
                   </div>
                 ))}
               </div>
@@ -353,7 +383,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
         </div>
 
         {/* CENTER PANEL: Focus Area */}
-        <div className="flex-1 flex flex-col relative bg-zinc-950 overflow-y-auto custom-scrollbar">
+        <div className="flex-1 flex flex-col relative bg-zinc-950 overflow-y-auto no-scrollbar">
           <div className="lg:hidden absolute top-4 right-4 z-20">
             <button
               onClick={() => setIsMobileSequenceOpen(true)}
@@ -365,10 +395,10 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
 
           <div className="flex-1 flex flex-col items-center justify-center p-6 min-h-[600px] lg:min-h-0 w-full max-w-md mx-auto">
             <div className="text-center mb-8 shrink-0 w-full">
-              <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-widest mb-3">
+              <h3 className="text-[10px] font-black text-[#5FA8A3] uppercase tracking-widest mb-3">
                 {routine.title}
               </h3>
-              <h1 className="text-4xl md:text-5xl lg:text-6xl font-black text-white tracking-tight leading-tight line-clamp-2">
+              <h1 className="text-3xl md:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight line-clamp-2">
                 {currentStep.title}
               </h1>
             </div>
@@ -387,7 +417,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
                   cx="50%"
                   cy="50%"
                   r="46%"
-                  stroke={isOvertime ? "#ef4444" : "#10b981"}
+                  stroke={isOvertime ? "#ef4444" : "#5FA8A3"}
                   strokeWidth="8"
                   fill="transparent"
                   strokeDasharray={2 * Math.PI * 140}
@@ -407,7 +437,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
                   {formatTime(timeLeft)}
                 </span>
                 {isOvertime && (
-                  <span className="text-xs font-bold text-red-500 uppercase tracking-widest mt-2 bg-red-500/10 px-2 py-1 rounded">
+                  <span className="text-[9px] font-black text-red-500 uppercase tracking-widest mt-2 bg-red-500/10 px-2 py-1 rounded">
                     Overtime
                   </span>
                 )}
@@ -416,8 +446,9 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
 
             <div className="flex items-center gap-6 mb-8 shrink-0">
               <button
-                onClick={handlePlayClick}  // Now unlocks audio reliably
+                onClick={handlePlayClick}
                 className="w-14 h-14 rounded-full border-2 border-zinc-800 flex items-center justify-center text-white hover:bg-zinc-900 transition-all hover:scale-105 active:scale-95 group"
+                title="Play/Pause (Space)"
               >
                 {isPlaying ? (
                   <Pause size={24} fill="currentColor" />
@@ -428,7 +459,8 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
 
               <button
                 onClick={handleStepCompleteInternal}
-                className="h-16 px-12 bg-white hover:bg-zinc-200 text-black rounded-full font-bold text-xl flex items-center gap-3 transition-all hover:scale-105 active:scale-95 shadow-[0_0_40px_-10px_rgba(255,255,255,0.3)]"
+                className="h-16 px-12 bg-white hover:bg-zinc-200 text-black rounded-full font-black text-xl flex items-center gap-3 transition-all hover:scale-105 active:scale-95 shadow-[0_0_40px_-10px_rgba(95,168,163,0.3)]"
+                title="Next Step (Enter)"
               >
                 <Check size={28} strokeWidth={3} />
                 Done
@@ -451,7 +483,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
             </div>
 
             <div className="flex flex-col items-center gap-1 text-zinc-500 shrink-0">
-              <span className="text-[10px] font-bold uppercase tracking-widest opacity-60">
+              <span className="text-[9px] font-black uppercase tracking-widest opacity-60">
                 Estimated Completion
               </span>
               <span className="text-xl font-medium text-zinc-300">
@@ -466,7 +498,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
           <div className="p-4 border-b border-zinc-800 bg-zinc-900/50">
             <div className="flex items-center gap-2 justify-center py-1">
               <Layers size={14} className="text-zinc-500" />
-              <h3 className="text-xs font-bold text-zinc-300 uppercase tracking-widest">
+              <h3 className="text-[10px] font-black text-zinc-300 uppercase tracking-widest">
                 Sequence
               </h3>
             </div>
@@ -483,21 +515,21 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
 
               if (isActive) {
                 return (
-                  <div key={step.id} className="relative">
-                    <div className="absolute -left-4 top-1/2 -translate-y-1/2 w-1.5 h-12 bg-emerald-500 rounded-r-full"></div>
-                    <div className="bg-zinc-800 border border-zinc-700 p-4 rounded-xl shadow-lg relative overflow-hidden group">
+                  <div key={step.id} className="relative animate-fade-in">
+                    <div className="absolute -left-4 top-1/2 -translate-y-1/2 w-1.5 h-12 bg-[#5FA8A3] rounded-r-full"></div>
+                    <div className="bg-zinc-900 border border-[#5FA8A3]/50 p-4 rounded-xl shadow-lg relative overflow-hidden group">
                       <div className="flex justify-between items-start mb-2">
-                        <span className="bg-emerald-500 text-black text-[10px] font-black px-1.5 py-0.5 rounded uppercase tracking-wide">
+                        <span className="bg-[#5FA8A3] text-black text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wide">
                           Now
                         </span>
-                        <div className="text-emerald-500 animate-pulse">
+                        <div className="text-[#5FA8A3] animate-pulse">
                           <Clock size={14} />
                         </div>
                       </div>
-                      <h4 className="font-bold text-white text-lg leading-tight mb-1">
+                      <h4 className="font-bold text-white text-base leading-tight mb-1">
                         {step.title}
                       </h4>
-                      <div className="text-xs font-mono text-zinc-400">
+                      <div className="text-[10px] font-mono text-zinc-400">
                         {Math.round(step.durationSeconds / 60)} min
                       </div>
                     </div>
@@ -548,6 +580,68 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
         </div>
       </div>
 
+      {/* Fullscreen Congratulatory Completion Summary Overlay */}
+      {isCompletedOverlayOpen && (
+        <div className="fixed inset-0 z-[200] bg-zinc-950/95 backdrop-blur-md flex items-center justify-center p-6 animate-fade-in">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-md p-8 shadow-2xl flex flex-col text-center space-y-6 animate-in zoom-in-95 duration-200">
+            <div className="flex flex-col items-center">
+              <div className="w-16 h-16 bg-[#5FA8A3]/10 text-[#5FA8A3] rounded-full flex items-center justify-center mb-4">
+                <Trophy size={36} className="animate-bounce" />
+              </div>
+              <h2 className="text-2xl font-black tracking-tight text-white flex items-center gap-2">
+                Routine Complete! <Sparkles size={20} className="text-yellow-400 animate-pulse" />
+              </h2>
+              <p className="text-xs text-zinc-400 font-light mt-1.5 leading-relaxed">
+                Superb job! You followed through with your scheduled routine blocks and completed all of them successfully.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 bg-zinc-950/60 p-4 rounded-xl border border-zinc-800">
+              <div className="text-center border-r border-zinc-800/80">
+                <div className="text-2xl font-black text-[#5FA8A3]">{steps.length}</div>
+                <div className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider mt-1">Steps Finished</div>
+              </div>
+              <div className="text-center">
+                <div className="text-2xl font-black text-[#5FA8A3]">
+                  {Math.round(steps.reduce((acc, curr) => acc + curr.durationSeconds, 0) / 60)}
+                </div>
+                <div className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider mt-1">Minutes Active</div>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-left">
+              <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block ml-1">
+                Reflections & Logs
+              </label>
+              <textarea
+                value={reflectionText}
+                onChange={(e) => setReflectionText(e.target.value)}
+                placeholder="How did this routine feel? Jot down any ADHD thoughts or wins..."
+                className="w-full bg-zinc-950/40 border border-zinc-800 rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-[#5FA8A3] text-zinc-200 placeholder-zinc-600 resize-none min-h-[80px]"
+              />
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => setIsCompletedOverlayOpen(false)}
+                className="flex-1 py-3 text-xs font-bold text-zinc-400 hover:bg-zinc-800 rounded-xl transition-all border border-zinc-800"
+              >
+                Back to Session
+              </button>
+              <button
+                onClick={() => {
+                  onSave();
+                  onExit();
+                }}
+                className="flex-1 py-3 text-xs font-bold bg-[#5FA8A3] hover:bg-[#5FA8A3]/90 text-white rounded-xl shadow-lg transition-all active:scale-95 flex items-center justify-center gap-1.5"
+              >
+                Finish & Exit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Bottom Sheet */}
       <div
         className={`lg:hidden fixed inset-x-0 bottom-0 bg-zinc-900 border-t border-zinc-800 rounded-t-3xl transition-transform duration-300 z-50 flex flex-col max-h-[80vh] ${
@@ -596,7 +690,7 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
   );
 };
 
-// MiniPlayer unchanged
+// MiniPlayer
 export const MiniPlayer: React.FC<{
   routine: Routine;
   currentStep: RoutineStep;
@@ -642,7 +736,7 @@ export const MiniPlayer: React.FC<{
             cx="50%"
             cy="50%"
             r="18"
-            stroke={isOvertime ? "#ef4444" : "#10b981"}
+            stroke={isOvertime ? "#ef4444" : "#5FA8A3"}
             strokeWidth="3"
             fill="transparent"
             strokeDasharray={2 * Math.PI * 18}
@@ -679,7 +773,7 @@ export const MiniPlayer: React.FC<{
           </span>
         </div>
         <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 truncate">
-          <div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div>
+          <div className="w-1.5 h-1.5 rounded-full bg-[#5FA8A3]"></div>
           {routine.title}
         </div>
       </div>
