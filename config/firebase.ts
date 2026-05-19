@@ -12,17 +12,30 @@ const firebaseConfig = {
   measurementId: (import.meta as any).env?.VITE_FIREBASE_MEASUREMENT_ID || ''
 };
 
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = getFirestore(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.addScope('https://www.googleapis.com/auth/drive.file');
-googleProvider.setCustomParameters({
-  prompt: 'consent'
-});
+export let app: any = null;
+export let auth: any = null;
+export let db: any = null;
+export let googleProvider: any = null;
+
+if (firebaseConfig.apiKey) {
+  app = initializeApp(firebaseConfig);
+  auth = getAuth(app);
+  db = getFirestore(app);
+  googleProvider = new GoogleAuthProvider();
+  googleProvider.addScope('https://www.googleapis.com/auth/drive.file');
+  googleProvider.setCustomParameters({
+    prompt: 'consent'
+  });
+} else {
+  console.error("FIREBASE ENVIRONMENT VARIABLES MISSING! Check your Vercel/env configuration.");
+  // Provide safe dummies to prevent ES module resolution crashes
+  auth = { currentUser: null, onAuthStateChanged: () => () => {} };
+  db = {};
+  googleProvider = {};
+}
 
 // Enable offline persistence (critical for ADHD users who lose connectivity)
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && db && firebaseConfig.apiKey) {
   enableIndexedDbPersistence(db).catch((err) => {
     if (err.code === 'failed-precondition') {
       console.warn('Offline persistence unavailable: multiple tabs open');
