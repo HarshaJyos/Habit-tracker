@@ -20,6 +20,7 @@ interface AccountSettingsProps {
   onExportData: () => void;
   onDeleteAccount: () => void;
   onSyncDrive?: () => Promise<void>;
+  onConnectDrive?: () => Promise<void>;
 }
 
 export const AccountSettings: React.FC<AccountSettingsProps> = ({
@@ -30,6 +31,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
   onExportData,
   onDeleteAccount,
   onSyncDrive,
+  onConnectDrive,
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'preferences' | 'adhd'>('profile');
   const [displayName, setDisplayName] = useState('');
@@ -222,15 +224,35 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                   Automatically syncs your task sheets, journals, and dashboard configurations into your own Google Drive.
                 </p>
 
-                {onSyncDrive && (
-                  <button
-                    onClick={triggerDriveSync}
-                    disabled={syncingDrive || !hasDriveToken}
-                    className="w-full flex items-center justify-center gap-2 bg-[#2F4858] text-white hover:bg-[#5FA8A3] disabled:bg-gray-200 disabled:text-gray-400 py-2.5 rounded-loah text-sm font-semibold transition-all duration-150 active:scale-95"
-                  >
-                    <RefreshCw size={14} className={syncingDrive ? 'animate-spin' : ''} />
-                    <span>{syncingDrive ? 'Syncing...' : 'Sync with Google Drive now'}</span>
-                  </button>
+                {hasDriveToken ? (
+                  onSyncDrive && (
+                    <button
+                      onClick={triggerDriveSync}
+                      disabled={syncingDrive}
+                      className="w-full flex items-center justify-center gap-2 bg-[#2F4858] text-white hover:bg-[#5FA8A3] disabled:bg-gray-200 disabled:text-gray-400 py-2.5 rounded-loah text-sm font-semibold transition-all duration-150 active:scale-95"
+                    >
+                      <RefreshCw size={14} className={syncingDrive ? 'animate-spin' : ''} />
+                      <span>{syncingDrive ? 'Syncing...' : 'Sync with Google Drive now'}</span>
+                    </button>
+                  )
+                ) : (
+                  onConnectDrive && (
+                    <button
+                      onClick={async () => {
+                        setSyncingDrive(true);
+                        try {
+                          await onConnectDrive();
+                        } finally {
+                          setSyncingDrive(false);
+                        }
+                      }}
+                      disabled={syncingDrive}
+                      className="w-full flex items-center justify-center gap-2 bg-[#5FA8A3] text-white hover:bg-[#2F4858] py-2.5 rounded-loah text-sm font-semibold transition-all duration-150 active:scale-95"
+                    >
+                      <Cloud size={14} />
+                      <span>Connect Google Drive now</span>
+                    </button>
+                  )
                 )}
               </div>
 

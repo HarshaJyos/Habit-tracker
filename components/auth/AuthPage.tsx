@@ -3,7 +3,11 @@ import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
 import { auth, googleProvider } from '../../config/firebase';
 import { Sparkles, Shield, RefreshCw } from 'lucide-react';
 
-export const AuthPage: React.FC = () => {
+interface AuthPageProps {
+  onGuestMode?: () => void;
+}
+
+export const AuthPage: React.FC<AuthPageProps> = ({ onGuestMode }) => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -132,6 +136,15 @@ export const AuthPage: React.FC = () => {
               </>
             )}
           </button>
+
+          {onGuestMode && (
+            <button
+              onClick={onGuestMode}
+              className="w-full border border-[#E5E7EB] hover:bg-gray-50 text-gray-700 text-base font-semibold py-3.5 px-6 rounded-loah shadow-sm transition-all duration-150 active:scale-95 flex items-center justify-center gap-2 mt-1"
+            >
+              <span>Try Guest Mode (Offline)</span>
+            </button>
+          )}
 
           <div className="flex items-center justify-center gap-1.5 text-xs text-gray-400">
             <Sparkles size={12} className="text-[#5FA8A3]" />

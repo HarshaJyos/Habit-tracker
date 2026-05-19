@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { doc, setDoc, onSnapshot, writeBatch, deleteDoc, collection, getDocs } from "firebase/firestore";
-import { auth, db } from "./config/firebase";
-import { signOut, deleteUser } from "firebase/auth";
+import { auth, db, googleProvider } from "./config/firebase";
+import { signOut, deleteUser, GoogleAuthProvider, signInWithPopup } from "firebase/auth";
 import { useAuth } from "./hooks/useAuth";
 import { useFirestoreCollection } from "./hooks/useFirestoreCollection";
 import { useToast } from "./hooks/useToast";
 
 // Custom UI and gates
-import { AuthGate } from "./components/auth/AuthGate";
+import { AuthPage } from "./components/auth/AuthPage";
 import { OnboardingFlow } from "./components/onboarding/OnboardingFlow";
 import { AccountSettings } from "./components/ui/AccountSettings";
 import { ConfirmModal } from "./components/ui/ConfirmModal";
@@ -108,8 +108,10 @@ const loadState = <T,>(key: string, fallback: T): T => {
 };
 
 const App: React.FC = () => {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { toast } = useToast();
+
+  const [isGuestMode, setIsGuestMode] = useState<boolean>(() => localStorage.getItem('loah_guest_mode') === 'true');
 
   const [currentView, setCurrentView] = useState<ViewState>(() =>
     loadState(STORAGE_KEYS.CURRENT_VIEW, "home")
@@ -479,10 +481,37 @@ const App: React.FC = () => {
     }
   };
 
+  const handleConnectDrive = async () => {
+    try {
+      toast.info('Opening Google authorization...');
+      const result = await signInWithPopup(auth, googleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      const token = credential?.accessToken;
+      if (token) {
+        localStorage.setItem('google_drive_access_token', token);
+        localStorage.setItem('google_drive_token_timestamp', Date.now().toString());
+        toast.success('Google Drive authorized and connected!');
+        await syncGoogleDriveBackup(token);
+        toast.success('Google Drive synchronization successful!');
+        setTimeout(() => {
+          window.location.reload();
+        }, 800);
+      } else {
+        toast.error('Failed to retrieve access token. Make sure to allow Google Drive access.');
+      }
+    } catch (e: any) {
+      console.error(e);
+      toast.error('Authorization failed: ' + (e.message || e));
+    }
+  };
+
   const handleSignOut = () => {
     signOut(auth);
     localStorage.removeItem('google_drive_access_token');
     localStorage.removeItem('google_drive_token_timestamp');
+    localStorage.removeItem('loah_guest_mode');
+    setIsGuestMode(false);
+    setCurrentView("home");
     toast.success('Successfully signed out.');
   };
 
@@ -545,6 +574,14 @@ const App: React.FC = () => {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.CURRENT_VIEW, JSON.stringify(currentView));
   }, [currentView]);
+
+  useEffect(() => {
+    if (user && profile && profile.onboardingComplete) {
+      if (currentView === "home" || currentView === "auth") {
+        setCurrentView("dashboard");
+      }
+    }
+  }, [user, profile, currentView]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -847,6 +884,27 @@ const App: React.FC = () => {
       }
     );
   };
+
+  const handleArchiveTask = (id: string) => handleArchive(id, "task");
+  const handleUnarchiveTask = (id: string) => handleUnarchive(id, "task");
+
+  const handleArchiveRoutine = (id: string) => handleArchive(id, "routine");
+  const handleUnarchiveRoutine = (id: string) => handleUnarchive(id, "routine");
+
+  const handleArchiveJournal = (id: string) => handleArchive(id, "journal");
+  const handleUnarchiveJournal = (id: string) => handleUnarchive(id, "journal");
+
+  const handleArchiveNote = (id: string) => handleArchive(id, "note");
+  const handleUnarchiveNote = (id: string) => handleUnarchive(id, "note");
+
+  const handleArchiveDump = (id: string) => handleArchive(id, "dump");
+  const handleUnarchiveDump = (id: string) => handleUnarchive(id, "dump");
+
+  const handleArchiveProject = (id: string) => handleArchive(id, "project");
+  const handleUnarchiveProject = (id: string) => handleUnarchive(id, "project");
+
+  const handleArchiveHabit = (id: string) => handleArchive(id, "habit");
+  const handleUnarchiveHabit = (id: string) => handleUnarchive(id, "habit");
 
   // CRUD actions consuming Firestore
   const handleAddTask = (task: Task) => {
@@ -1372,9 +1430,55 @@ const App: React.FC = () => {
     return null;
   };
 
+  // 1. Auth Loading State (Pulsing Logo Loading Screen)
+  if (authLoading || (user && profileLoading)) {
+    return (
+      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#F5F7F6]">
+        {/* Pulsing LOAH Logo Mark */}
+        <div className="w-24 h-24 rounded-2xl bg-white border border-[#E5E7EB] flex items-center justify-center shadow-lg relative animate-pulse">
+          {/* Inner Teal circle */}
+          <div className="w-16 h-16 rounded-xl bg-[#5FA8A3] flex items-center justify-center shadow-inner">
+            <span className="text-3xl font-black text-white select-none">L</span>
+          </div>
+        </div>
+        <span className="mt-6 text-sm font-semibold tracking-wider text-[#2F4858] uppercase animate-pulse">
+          Opening your brain's home...
+        </span>
+      </div>
+    );
+  }
+
+  // 2. Unauthenticated View (Not signed in, Not in Guest Mode)
+  if (!user && !isGuestMode) {
+    if (currentView === "auth") {
+      return (
+        <AuthPage
+          onGuestMode={() => {
+            localStorage.setItem('loah_guest_mode', 'true');
+            setIsGuestMode(true);
+            setCurrentView("dashboard");
+          }}
+        />
+      );
+    }
+    // Default to Landing marketing page
+    return (
+      <Home
+        onNavigate={(view) => {
+          if (view === "dashboard") {
+            localStorage.setItem('loah_guest_mode', 'true');
+            setIsGuestMode(true);
+            setCurrentView("dashboard");
+          } else {
+            setCurrentView(view as ViewState);
+          }
+        }}
+      />
+    );
+  }
+
   return (
-    <AuthGate>
-      <>
+    <>
         {/* Onboarding Flow visual overlay */}
         {profile && !profileLoading && !profile.onboardingComplete && (
           <OnboardingFlow onComplete={handleOnboardingComplete} />
@@ -1413,6 +1517,7 @@ const App: React.FC = () => {
           onExportData={handleExportData}
           onDeleteAccount={handleDeleteAccount}
           onSyncDrive={handleManualDriveSync}
+          onConnectDrive={handleConnectDrive}
         />
 
         {currentView === "home" ? (
@@ -1516,8 +1621,8 @@ const App: React.FC = () => {
                   convertingDump={convertingDump}
                   onClearConvertingDump={() => setConvertingDump(null)}
                   onConvertComplete={handleConvertComplete}
-                  onArchiveTask={handleArchive}
-                  onUnarchiveTask={handleUnarchive}
+                  onArchiveTask={handleArchiveTask}
+                  onUnarchiveTask={handleUnarchiveTask}
                   autoTrigger={triggerTaskModal}
                   onAutoTriggerHandled={() => setTriggerTaskModal(false)}
                 />
@@ -1537,8 +1642,8 @@ const App: React.FC = () => {
                   onResumeRoutine={resumePausedRoutine}
                   onDiscardPaused={(id) => removePaused(id)}
                   tasks={activeTasks}
-                  onArchiveRoutine={handleArchive}
-                  onUnarchiveRoutine={handleUnarchive}
+                  onArchiveRoutine={handleArchiveRoutine}
+                  onUnarchiveRoutine={handleUnarchiveRoutine}
                   onReorder={handleReorderRoutines}
                 />
               </ErrorBoundary>
@@ -1554,8 +1659,8 @@ const App: React.FC = () => {
                   convertingDump={convertingDump}
                   onClearConvertingDump={() => setConvertingDump(null)}
                   onConvertComplete={handleConvertComplete}
-                  onArchiveNote={handleArchive}
-                  onUnarchiveNote={handleUnarchive}
+                  onArchiveNote={handleArchiveNote}
+                  onUnarchiveNote={handleUnarchiveNote}
                   onReorder={handleReorderNotes}
                 />
               </ErrorBoundary>
@@ -1573,8 +1678,8 @@ const App: React.FC = () => {
                   convertingDump={convertingDump}
                   onClearConvertingDump={() => setConvertingDump(null)}
                   onConvertComplete={handleConvertComplete}
-                  onArchiveEntry={handleArchive}
-                  onUnarchiveEntry={handleUnarchive}
+                  onArchiveEntry={handleArchiveJournal}
+                  onUnarchiveEntry={handleUnarchiveJournal}
                   autoTrigger={triggerJournalModal}
                   onAutoTriggerHandled={() => setTriggerJournalModal(false)}
                   adhdProfile={profile?.adhdProfile || []}
@@ -1611,8 +1716,8 @@ const App: React.FC = () => {
                   onConvertToNote={convertDumpToNote}
                   onConvertToJournal={convertDumpToJournal}
                   onConvertToProject={convertDumpToProject}
-                  onArchiveDump={handleArchive}
-                  onUnarchiveDump={handleUnarchive}
+                  onArchiveDump={handleArchiveDump}
+                  onUnarchiveDump={handleUnarchiveDump}
                   autoTrigger={triggerDumpModal}
                   onAutoTriggerHandled={() => setTriggerDumpModal(false)}
                 />
@@ -1631,8 +1736,8 @@ const App: React.FC = () => {
                   convertingDump={convertingDump}
                   onClearConvertingDump={() => setConvertingDump(null)}
                   onConvertComplete={handleConvertComplete}
-                  onArchiveProject={handleArchive}
-                  onUnarchiveProject={handleUnarchive}
+                  onArchiveProject={handleArchiveProject}
+                  onUnarchiveProject={handleUnarchiveProject}
                   onAddTask={handleAddTask}
                   onUpdateTask={handleUpdateTask}
                   onDeleteTask={handleDeleteTask}
@@ -1650,8 +1755,8 @@ const App: React.FC = () => {
                   onAddHabit={handleAddHabit}
                   onUpdateHabit={handleUpdateHabit}
                   onDeleteHabit={handleDeleteHabit}
-                  onArchiveHabit={handleArchive}
-                  onUnarchiveHabit={handleUnarchive}
+                  onArchiveHabit={handleArchiveHabit}
+                  onUnarchiveHabit={handleUnarchiveHabit}
                   onUpdateProgress={handleUpdateHabitProgress}
                   onStartFocus={startHabitFocus}
                   onReorder={handleReorderHabits}
@@ -1661,7 +1766,6 @@ const App: React.FC = () => {
           </Layout>
         )}
       </>
-    </AuthGate>
   );
 };
 

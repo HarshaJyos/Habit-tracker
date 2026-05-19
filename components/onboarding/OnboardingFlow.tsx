@@ -124,7 +124,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
           </div>
           <span className="text-lg font-black tracking-widest text-[#DDEBE8]">LOAH</span>
         </div>
-        <div className="w-10" />
+        {step < 5 ? (
+          <button
+            onClick={() => onComplete([], null, null)}
+            className="text-xs font-bold tracking-wider text-[#DDEBE8] hover:text-white transition-all uppercase bg-white/10 hover:bg-white/20 border border-white/20 hover:border-white/30 px-3 py-1.5 rounded-loah active:scale-95"
+          >
+            Skip
+          </button>
+        ) : (
+          <div className="w-10" />
+        )}
       </div>
 
       {/* Onboarding Cards */}
@@ -186,12 +195,20 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
                 })}
               </div>
 
-              <button
-                onClick={handleNext}
-                className="w-full bg-[#2F4858] text-white hover:bg-[#5FA8A3] hover:shadow-md py-4 rounded-loah text-sm font-bold active:scale-95 transition-all duration-150"
-              >
-                Continue
-              </button>
+              <div className="flex flex-col gap-3">
+                <button
+                  onClick={handleNext}
+                  className="w-full bg-[#2F4858] text-white hover:bg-[#5FA8A3] hover:shadow-md py-4 rounded-loah text-sm font-bold active:scale-95 transition-all duration-150"
+                >
+                  Continue
+                </button>
+                <button
+                  onClick={() => { setSelectedChips([]); handleNext(); }}
+                  className="text-xs text-[#5FA8A3] hover:underline text-center py-1 font-semibold"
+                >
+                  Skip this step
+                </button>
+              </div>
             </div>
           )}
 
@@ -238,13 +255,21 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
                 </button>
               </div>
 
-              <button
-                onClick={handleNext}
-                disabled={!selectedRoutinePreset}
-                className="w-full bg-[#2F4858] text-white hover:bg-[#5FA8A3] hover:shadow-md py-4 rounded-loah text-sm font-bold active:scale-95 transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Create Routine
-              </button>
+              <div className="flex flex-col gap-3">
+                <button
+                  onClick={handleNext}
+                  disabled={!selectedRoutinePreset}
+                  className="w-full bg-[#2F4858] text-white hover:bg-[#5FA8A3] hover:shadow-md py-4 rounded-loah text-sm font-bold active:scale-95 transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Create Routine
+                </button>
+                <button
+                  onClick={() => { setSelectedRoutinePreset(null); handleNext(); }}
+                  className="text-xs text-[#5FA8A3] hover:underline text-center py-1 font-semibold"
+                >
+                  Skip this step
+                </button>
+              </div>
             </div>
           )}
 
