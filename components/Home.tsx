@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Brain, Sparkles, Shield, ArrowRight, Layers, Volume2, CloudLightning } from "lucide-react";
 import { auth, googleProvider } from "../config/firebase";
-import { signInWithPopup } from "firebase/auth";
+import { signInWithPopup, GoogleAuthProvider } from "firebase/auth";
 import { useToast } from "../hooks/useToast";
 
 export const Home: React.FC<{
@@ -101,7 +101,13 @@ export const Home: React.FC<{
 
   const handleGoogleSignIn = async () => {
     try {
-      await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, googleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      const token = credential?.accessToken;
+      if (token) {
+        localStorage.setItem('google_drive_access_token', token);
+        localStorage.setItem('google_drive_token_timestamp', Date.now().toString());
+      }
       toast.success("Welcome to LOAH!");
       onNavigate("dashboard");
     } catch (err: any) {

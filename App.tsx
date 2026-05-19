@@ -47,6 +47,7 @@ import {
 } from "./types";
 import { playSound } from "./utils/sounds";
 import { sanitize } from "./utils/sanitize";
+import { syncGoogleDriveBackup } from "./utils/googleDriveSync";
 
 const STORAGE_KEYS = {
   TASKS: "lifeflow_tasks",
@@ -169,6 +170,32 @@ const App: React.FC = () => {
     });
     return unsub;
   }, [user]);
+
+  // Google Drive Sync trigger
+  useEffect(() => {
+    const token = localStorage.getItem('google_drive_access_token');
+    if (user && token) {
+      const syncDrive = async () => {
+        try {
+          toast.info('Starting Google Drive sync...');
+          await syncGoogleDriveBackup(token);
+          toast.success('Successfully synced with Google Drive!');
+          
+          const hasReloaded = sessionStorage.getItem('loah_drive_sync_reloaded');
+          if (!hasReloaded) {
+            sessionStorage.setItem('loah_drive_sync_reloaded', 'true');
+            window.location.reload();
+          }
+        } catch (e) {
+          console.warn('Google Drive automatic sync failed or token expired:', e);
+          localStorage.removeItem('google_drive_access_token');
+        }
+      };
+      syncDrive();
+    } else {
+      sessionStorage.removeItem('loah_drive_sync_reloaded');
+    }
+  }, [user, toast]);
 
   // Local storage migration checker
   const [migrationModalOpen, setMigrationModalOpen] = useState(false);
@@ -431,6 +458,32 @@ const App: React.FC = () => {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
     toast.success('Export finished successfully.');
+  };
+
+  const handleManualDriveSync = async () => {
+    const token = localStorage.getItem('google_drive_access_token');
+    if (!token) {
+      toast.error('Google Drive session not authorized or expired. Please sign out and sign in again.');
+      return;
+    }
+    try {
+      toast.info('Synchronizing with Google Drive...');
+      await syncGoogleDriveBackup(token);
+      toast.success('Google Drive synchronization successful!');
+      setTimeout(() => {
+        window.location.reload();
+      }, 800);
+    } catch (e) {
+      console.error(e);
+      toast.error('Google Drive sync failed. Please re-authorize.');
+    }
+  };
+
+  const handleSignOut = () => {
+    signOut(auth);
+    localStorage.removeItem('google_drive_access_token');
+    localStorage.removeItem('google_drive_token_timestamp');
+    toast.success('Successfully signed out.');
   };
 
   const handleDeleteAccount = () => {
@@ -1359,6 +1412,7 @@ const App: React.FC = () => {
           onUpdateProfile={handleUpdateProfile}
           onExportData={handleExportData}
           onDeleteAccount={handleDeleteAccount}
+          onSyncDrive={handleManualDriveSync}
         />
 
         {currentView === "home" ? (
@@ -1373,7 +1427,7 @@ const App: React.FC = () => {
             syncIndicator={<SyncIndicator isSyncing={isAnySyncing} />}
             onSettingsClick={() => setSettingsOpen(true)}
             userProfile={profile}
-            onSignOut={() => signOut(auth)}
+            onSignOut={handleSignOut}
           >
             {currentView === "routine-player" && activeRoutine && !playerState.isMinimized && (
               <ErrorBoundary>

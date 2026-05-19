@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, User, Sliders, Brain, Download, Trash2 } from 'lucide-react';
+import { X, User, Sliders, Brain, Download, Trash2, Cloud, RefreshCw } from 'lucide-react';
 import { auth } from '../../config/firebase';
 import { updateProfile } from 'firebase/auth';
 
@@ -19,6 +19,7 @@ interface AccountSettingsProps {
   onUpdateProfile: (updates: { displayName?: string; adhdProfile?: string[]; preferences?: any }) => Promise<void>;
   onExportData: () => void;
   onDeleteAccount: () => void;
+  onSyncDrive?: () => Promise<void>;
 }
 
 export const AccountSettings: React.FC<AccountSettingsProps> = ({
@@ -28,6 +29,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
   onUpdateProfile,
   onExportData,
   onDeleteAccount,
+  onSyncDrive,
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'preferences' | 'adhd'>('profile');
   const [displayName, setDisplayName] = useState('');
@@ -40,6 +42,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
 
   // ADHD Profile State
   const [adhdProfile, setAdhdProfile] = useState<string[]>([]);
+  const [syncingDrive, setSyncingDrive] = useState(false);
 
   const adhdIssues = [
     'Trouble starting tasks',
@@ -104,8 +107,22 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
     );
   };
 
+  const triggerDriveSync = async () => {
+    if (!onSyncDrive) return;
+    setSyncingDrive(true);
+    try {
+      await onSyncDrive();
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setSyncingDrive(false);
+    }
+  };
+
+  const hasDriveToken = !!localStorage.getItem('google_drive_access_token');
+
   return (
-    <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 font-sans">
       <div className="bg-white rounded-loah-xl w-full max-w-lg shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-slide-up border border-gray-100">
         
         {/* Header */}
@@ -181,6 +198,40 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                   disabled
                   className="w-full bg-gray-100 border border-[#E5E7EB] rounded-loah px-4 py-3 text-sm text-gray-500 cursor-not-allowed"
                 />
+              </div>
+
+              {/* Google Drive Integration Panel */}
+              <div className="bg-[#F5F7F6] border border-[#E5E7EB] rounded-loah p-4 space-y-3.5 mt-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Cloud className="text-[#5FA8A3]" size={18} />
+                    <span className="text-sm font-bold text-[#2F4858]">Google Drive Sync</span>
+                  </div>
+                  {hasDriveToken ? (
+                    <span className="bg-emerald-50 border border-emerald-200 text-emerald-600 px-2 py-0.5 rounded-full text-xs font-bold">
+                      Connected
+                    </span>
+                  ) : (
+                    <span className="bg-amber-50 border border-amber-200 text-amber-600 px-2 py-0.5 rounded-full text-xs font-bold">
+                      Not Connected
+                    </span>
+                  )}
+                </div>
+                
+                <p className="text-xs text-gray-500 leading-relaxed">
+                  Automatically syncs your task sheets, journals, and dashboard configurations into your own Google Drive.
+                </p>
+
+                {onSyncDrive && (
+                  <button
+                    onClick={triggerDriveSync}
+                    disabled={syncingDrive || !hasDriveToken}
+                    className="w-full flex items-center justify-center gap-2 bg-[#2F4858] text-white hover:bg-[#5FA8A3] disabled:bg-gray-200 disabled:text-gray-400 py-2.5 rounded-loah text-sm font-semibold transition-all duration-150 active:scale-95"
+                  >
+                    <RefreshCw size={14} className={syncingDrive ? 'animate-spin' : ''} />
+                    <span>{syncingDrive ? 'Syncing...' : 'Sync with Google Drive now'}</span>
+                  </button>
+                )}
               </div>
 
               <div className="pt-4 border-t border-gray-100 flex flex-col sm:flex-row gap-3">
