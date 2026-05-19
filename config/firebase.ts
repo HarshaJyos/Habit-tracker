@@ -17,6 +17,9 @@ export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope('https://www.googleapis.com/auth/drive.file');
+googleProvider.setCustomParameters({
+  prompt: 'consent'
+});
 
 // Enable offline persistence (critical for ADHD users who lose connectivity)
 if (typeof window !== 'undefined') {
