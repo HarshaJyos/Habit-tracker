@@ -5,6 +5,7 @@ import { signOut, deleteUser, GoogleAuthProvider, signInWithPopup } from "fireba
 import { useAuth } from "./hooks/useAuth";
 import { useFirestoreCollection } from "./hooks/useFirestoreCollection";
 import { useToast } from "./hooks/useToast";
+import { useDriveAutoSync } from "./hooks/useDriveAutoSync";
 
 // Custom UI and gates
 import { AuthPage } from "./components/auth/AuthPage";
@@ -47,7 +48,6 @@ import {
 } from "./types";
 import { playSound } from "./utils/sounds";
 import { sanitize } from "./utils/sanitize";
-import { syncGoogleDriveBackup } from "./utils/googleDriveSync";
 
 const STORAGE_KEYS = {
   TASKS: "lifeflow_tasks",
@@ -145,7 +145,11 @@ const App: React.FC = () => {
   // Profile doc management
   const [profile, setProfile] = useState<any>(null);
   const [profileLoading, setProfileLoading] = useState(true);
-  const syncInProgress = useRef(false);
+
+  // Initialize Debounced Google Drive Sync Engine
+  const { executeSync, syncInProgress } = useDriveAutoSync(user, isAnySyncing, [
+    tasks, routines, journalEntries, notes, dumps, projects, habits, focusSessions, pausedRoutines
+  ]);
 
   useEffect(() => {
     if (!user) {
@@ -191,39 +195,6 @@ const App: React.FC = () => {
       }
     );
     return unsub;
-  }, [user]);
-
-  // Google Drive Sync trigger
-  useEffect(() => {
-    const token = localStorage.getItem('google_drive_access_token');
-    if (user && token && !syncInProgress.current) {
-      const syncDrive = async () => {
-        if (syncInProgress.current) return;
-        syncInProgress.current = true;
-        try {
-          toast.info('Starting Google Drive sync...');
-          await syncGoogleDriveBackup(token);
-          toast.success('Successfully synced with Google Drive!');
-          
-          const hasReloaded = sessionStorage.getItem('loah_drive_sync_reloaded');
-          if (!hasReloaded) {
-            sessionStorage.setItem('loah_drive_sync_reloaded', 'true');
-            window.location.reload();
-          }
-        } catch (e: any) {
-          console.warn('Google Drive automatic sync failed or token expired:', e);
-          if (e.message && (e.message.includes('401') || e.message.includes('403') || e.message.includes('Insufficient Permission'))) {
-            localStorage.removeItem('google_drive_access_token');
-            toast.error('Google Drive sync failed. Please re-authorize.');
-          }
-        } finally {
-          syncInProgress.current = false;
-        }
-      };
-      syncDrive();
-    } else if (!token) {
-      sessionStorage.removeItem('loah_drive_sync_reloaded');
-    }
   }, [user]);
 
   // Local storage migration checker
@@ -548,16 +519,10 @@ const App: React.FC = () => {
       toast.error('Google Drive session not authorized or expired. Please sign out and sign in again.');
       return;
     }
-    try {
-      toast.info('Synchronizing with Google Drive...');
-      await syncGoogleDriveBackup(token);
-      toast.success('Google Drive synchronization successful!');
-      setTimeout(() => {
-        window.location.reload();
-      }, 800);
-    } catch (e) {
-      console.error(e);
-      toast.error('Google Drive sync failed. Please re-authorize.');
+    if (!syncInProgress) {
+      await executeSync();
+    } else {
+      toast.info('Drive sync is already in progress.');
     }
   };
 
@@ -572,25 +537,15 @@ const App: React.FC = () => {
         localStorage.setItem('google_drive_token_timestamp', Date.now().toString());
         toast.success('Google Drive authorized and connected!');
         
-        if (!syncInProgress.current) {
-          syncInProgress.current = true;
+        if (!syncInProgress) {
           try {
             toast.info('Starting initial Google Drive sync...');
-            await syncGoogleDriveBackup(token);
-            toast.success('Google Drive synchronization successful!');
+            await executeSync(true);
             setTimeout(() => {
               window.location.reload();
             }, 800);
           } catch (e: any) {
             console.error('Drive Sync Error', e);
-            if (e.message && (e.message.includes('401') || e.message.includes('403') || e.message.includes('Insufficient Permission') || e.message.includes('error'))) {
-              localStorage.removeItem('google_drive_access_token');
-              toast.error('Drive API Error: You must ENABLE the "Google Drive API" in your Google Cloud Console and add the scope.');
-            } else {
-              toast.error('Google Drive sync failed: ' + (e.message || 'Unknown error'));
-            }
-          } finally {
-            syncInProgress.current = false;
           }
         }
       } else {
