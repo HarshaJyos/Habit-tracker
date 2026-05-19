@@ -307,18 +307,28 @@ const App: React.FC = () => {
 
       await batch.commit();
       toast.success('Successfully migrated your legacy data!');
-    } catch (err) {
-      console.error('Failed to migrate data:', err);
-      toast.error('Data migration failed.');
-    } finally {
-      await setDoc(doc(db, 'users', user.uid), { migrated: true }, { merge: true });
-      setMigrationModalOpen(false);
-      // Clear legacy storage items
+      
+      // Clear legacy storage items on successful cloud commit
       Object.values(STORAGE_KEYS).forEach(key => {
         if (key !== STORAGE_KEYS.CURRENT_VIEW && key !== STORAGE_KEYS.UI_SCALE) {
           localStorage.removeItem(key);
         }
       });
+    } catch (err) {
+      console.warn('Failed to migrate data to cloud, keeping data locally:', err);
+      toast.success('Data preserved locally.');
+    } finally {
+      try {
+        await setDoc(doc(db, 'users', user.uid), { migrated: true }, { merge: true });
+      } catch (err) {
+        console.warn('Failed to update migration status in cloud, updating locally.', err);
+        const localKey = `loah_profile_${user.uid}`;
+        const existing = loadState(localKey, { migrated: false });
+        const merged = { ...existing, migrated: true };
+        localStorage.setItem(localKey, JSON.stringify(merged));
+        setProfile(merged);
+      }
+      setMigrationModalOpen(false);
     }
   };
 
@@ -326,17 +336,23 @@ const App: React.FC = () => {
     if (!user) return;
     try {
       await setDoc(doc(db, 'users', user.uid), { migrated: true }, { merge: true });
-      setMigrationModalOpen(false);
-      // Clear localStorage
-      Object.values(STORAGE_KEYS).forEach(key => {
-        if (key !== STORAGE_KEYS.CURRENT_VIEW && key !== STORAGE_KEYS.UI_SCALE) {
-          localStorage.removeItem(key);
-        }
-      });
-      toast.info('Starting fresh on your secure account.');
     } catch (e) {
-      console.error(e);
+      console.warn("Failed to update cloud migration status, proceeding locally:", e);
+      const localKey = `loah_profile_${user.uid}`;
+      const existing = loadState(localKey, { migrated: false });
+      const merged = { ...existing, migrated: true };
+      localStorage.setItem(localKey, JSON.stringify(merged));
+      setProfile(merged);
     }
+    
+    setMigrationModalOpen(false);
+    // Clear localStorage
+    Object.values(STORAGE_KEYS).forEach(key => {
+      if (key !== STORAGE_KEYS.CURRENT_VIEW && key !== STORAGE_KEYS.UI_SCALE) {
+        localStorage.removeItem(key);
+      }
+    });
+    toast.info('Starting fresh on your secure account.');
   };
 
   // Onboarding Complete Handler
