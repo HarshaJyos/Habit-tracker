@@ -154,22 +154,41 @@ const App: React.FC = () => {
     }
     setProfileLoading(true);
     const docRef = doc(db, 'users', user.uid);
-    const unsub = onSnapshot(docRef, (snapshot) => {
-      if (snapshot.exists()) {
-        setProfile(snapshot.data());
-      } else {
-        const initialProfile = {
+    const unsub = onSnapshot(docRef, 
+      (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.data();
+          setProfile(data);
+          localStorage.setItem(`loah_profile_${user.uid}`, JSON.stringify(data));
+        } else {
+          const initialProfile = {
+            displayName: user.displayName || 'ADHD User',
+            migrated: false,
+            onboardingComplete: false,
+            adhdProfile: [],
+            createdAt: Date.now()
+          };
+          setDoc(docRef, initialProfile).catch(err => {
+            console.warn("Failed to write initial profile to cloud, using local fallback:", err);
+          });
+          setProfile(initialProfile);
+          localStorage.setItem(`loah_profile_${user.uid}`, JSON.stringify(initialProfile));
+        }
+        setProfileLoading(false);
+      },
+      (error) => {
+        console.error("Firestore user profile snapshot failed, falling back to local storage:", error);
+        const localProfile = loadState(`loah_profile_${user.uid}`, {
           displayName: user.displayName || 'ADHD User',
           migrated: false,
           onboardingComplete: false,
           adhdProfile: [],
           createdAt: Date.now()
-        };
-        setDoc(docRef, initialProfile);
-        setProfile(initialProfile);
+        });
+        setProfile(localProfile);
+        setProfileLoading(false);
       }
-      setProfileLoading(false);
-    });
+    );
     return unsub;
   }, [user]);
 
@@ -358,8 +377,33 @@ const App: React.FC = () => {
       await batch.commit();
       toast.success('Your systems are fully ready!');
     } catch (err) {
-      console.error(err);
-      toast.error('Failed to configure onboarding selections.');
+      console.warn("Failed cloud onboarding commit, performing secure local onboarding completion:", err);
+      // Local fallbacks
+      if (firstRoutine) addRoutine(firstRoutine);
+      if (firstDump) {
+        addDump({
+          id: 'dump-onboarding-' + Date.now(),
+          title: 'Onboarding Minddump',
+          description: firstDump,
+          createdAt: Date.now(),
+          userId: user.uid,
+          updatedAt: Date.now(),
+          version: 1
+        });
+      }
+      
+      const localKey = `loah_profile_${user.uid}`;
+      const localProfile = {
+        displayName: user.displayName || 'ADHD User',
+        migrated: false,
+        onboardingComplete: true,
+        adhdProfile,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      localStorage.setItem(localKey, JSON.stringify(localProfile));
+      setProfile(localProfile);
+      toast.success('Your systems are fully ready locally!');
     }
   };
 
@@ -428,7 +472,19 @@ const App: React.FC = () => {
       await setDoc(doc(db, 'users', user.uid), updates, { merge: true });
       toast.success('Settings saved successfully!');
     } catch (e) {
-      toast.error('Failed to save settings.');
+      console.warn("Failed to write profile update to cloud, updating local storage:", e);
+      const localKey = `loah_profile_${user.uid}`;
+      const existing = loadState(localKey, {
+        displayName: user.displayName || 'ADHD User',
+        migrated: false,
+        onboardingComplete: false,
+        adhdProfile: [],
+        createdAt: Date.now()
+      });
+      const merged = { ...existing, ...updates };
+      localStorage.setItem(localKey, JSON.stringify(merged));
+      setProfile(merged);
+      toast.success('Settings saved locally.');
     }
   };
 
