@@ -224,7 +224,7 @@ const App: React.FC = () => {
     } else if (!token) {
       sessionStorage.removeItem('loah_drive_sync_reloaded');
     }
-  }, [user, toast]);
+  }, [user]);
 
   // Local storage migration checker
   const [migrationModalOpen, setMigrationModalOpen] = useState(false);
@@ -443,7 +443,7 @@ const App: React.FC = () => {
     };
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
-  }, [toast]);
+  }, []);
 
   // Settings & Confirm modals
   const [settingsOpen, setSettingsOpen] = useState(false);
