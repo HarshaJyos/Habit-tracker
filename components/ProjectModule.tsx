@@ -64,7 +64,7 @@ const PROJECT_COLORS = [
   "#111827", // dark
 ];
 
-export const ProjectModule: React.FC<ProjectModuleProps> = ({
+const _ProjectModule: React.FC<ProjectModuleProps> = ({
   projects,
   tasks,
   focusSessions,
@@ -1107,4 +1107,5 @@ const ProjectDetailView: React.FC<{
     </div>
   );
 };
+export const ProjectModule = React.memo(_ProjectModule);
 export default ProjectModule;

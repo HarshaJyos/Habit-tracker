@@ -22,7 +22,7 @@ interface ActivityModuleProps {
 type FilterType = "all" | "task" | "session" | "journal";
 type TimeRange = "day" | "week" | "month" | "all";
 
-export const ActivityModule: React.FC<ActivityModuleProps> = ({
+const _ActivityModule: React.FC<ActivityModuleProps> = ({
   tasks,
   focusSessions,
   journalEntries,
@@ -385,3 +385,4 @@ export const ActivityModule: React.FC<ActivityModuleProps> = ({
     </div>
   );
 };
+export const ActivityModule = React.memo(_ActivityModule);

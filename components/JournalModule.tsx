@@ -67,7 +67,7 @@ const getMoodDetails = (mood: Mood) => {
   }
 };
 
-export const JournalModule: React.FC<JournalModuleProps> = ({
+const _JournalModule: React.FC<JournalModuleProps> = ({
   entries,
   onAddEntry,
   onUpdateEntry,
@@ -1051,4 +1051,5 @@ const JournalDetailView: React.FC<{
     </div>
   );
 };
+export const JournalModule = React.memo(_JournalModule);
 export default JournalModule;

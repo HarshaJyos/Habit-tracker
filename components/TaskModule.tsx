@@ -70,7 +70,7 @@ const TASK_COLORS = [
   "#111827",
 ];
 
-export const TaskModule: React.FC<TaskModuleProps> = ({
+const _TaskModule: React.FC<TaskModuleProps> = ({
   tasks,
   projects = [],
   onAddTask,
@@ -1543,4 +1543,5 @@ export const TaskModule: React.FC<TaskModuleProps> = ({
     </div>
   );
 };
+export const TaskModule = React.memo(_TaskModule);
 export default TaskModule;

@@ -790,7 +790,7 @@ const CreateHabitModal: React.FC<{
   );
 };
 
-export const HabitModule: React.FC<HabitModuleProps> = ({
+const _HabitModule: React.FC<HabitModuleProps> = ({
   habits,
   onAddHabit,
   onUpdateHabit,
@@ -1722,4 +1722,5 @@ const HabitDetailView: React.FC<{
     </div>
   );
 };
+export const HabitModule = React.memo(_HabitModule);
 export default HabitModule;

@@ -91,7 +91,7 @@ export interface Routine {
   subtasks?: Subtask[];
   reminders?: Reminder[];
 
-  createdAt?: number;
+  createdAt: number;
 
   // Firebase sync fields
   userId?: string;

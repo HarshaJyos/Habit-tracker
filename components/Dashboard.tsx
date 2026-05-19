@@ -51,7 +51,7 @@ const MOOD_COLORS: Record<Mood, string> = {
   awful: "#ef4444", // Red
 };
 
-export const Dashboard: React.FC<DashboardProps> = ({
+const _Dashboard: React.FC<DashboardProps> = ({
   tasks,
   routines,
   notes,
@@ -848,3 +848,4 @@ export const Dashboard: React.FC<DashboardProps> = ({
     </div>
   );
 };
+export const Dashboard = React.memo(_Dashboard);

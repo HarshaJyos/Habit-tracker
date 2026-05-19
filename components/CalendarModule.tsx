@@ -22,7 +22,7 @@ type CalendarMode = 'scheduled' | 'focus';
 
 const FOCUS_COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
 
-export const CalendarModule: React.FC<CalendarModuleProps> = ({ 
+const _CalendarModule: React.FC<CalendarModuleProps> = ({ 
     tasks, routines = [], habits = [], projects = [], focusSessions = [], onUpdateTask, onStartTask, onScheduleRoutine, onStartRoutine, onUpdateRoutine, onScheduleHabit, onUnschedule
 }) => {
   const [view, setView] = React.useState<CalendarView>('week');
@@ -1014,3 +1014,4 @@ export const CalendarModule: React.FC<CalendarModuleProps> = ({
     </div>
   );
 };
+export const CalendarModule = React.memo(_CalendarModule);

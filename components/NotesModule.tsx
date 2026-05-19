@@ -460,7 +460,7 @@ export const NoteCard: React.FC<{
   );
 };
 
-export const NotesModule: React.FC<NotesModuleProps> = ({
+const _NotesModule: React.FC<NotesModuleProps> = ({
   notes,
   onAddNote,
   onUpdateNote,
@@ -662,3 +662,4 @@ export const NotesModule: React.FC<NotesModuleProps> = ({
     </div>
   );
 };
+export const NotesModule = React.memo(_NotesModule);

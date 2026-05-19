@@ -31,7 +31,7 @@ interface BrainDumpModuleProps {
   onAutoTriggerHandled?: () => void;
 }
 
-export const BrainDumpModule: React.FC<BrainDumpModuleProps> = ({
+const _BrainDumpModule: React.FC<BrainDumpModuleProps> = ({
   dumps,
   onAddDump,
   onDeleteDump,
@@ -48,6 +48,7 @@ export const BrainDumpModule: React.FC<BrainDumpModuleProps> = ({
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [showArchived, setShowArchived] = React.useState(false);
+  const draftTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeDumps = dumps
     .filter((d) => !d.deletedAt && !d.archivedAt)
@@ -79,13 +80,56 @@ export const BrainDumpModule: React.FC<BrainDumpModuleProps> = ({
     onAddDump(newDump);
     setTitle("");
     setDescription("");
+    sessionStorage.removeItem('loah_dump_draft'); // Clear draft on save
     setIsModalOpen(false);
   };
 
   const openModal = () => {
+    // Recover draft from sessionStorage if exists
+    try {
+      const draft = sessionStorage.getItem('loah_dump_draft');
+      if (draft) {
+        const parsed = JSON.parse(draft);
+        setTitle(parsed.title || "");
+        setDescription(parsed.description || "");
+      } else {
+        setTitle("");
+        setDescription("");
+      }
+    } catch {
+      setTitle("");
+      setDescription("");
+    }
+    setIsModalOpen(true);
+  };
+
+  // Debounced auto-save draft to sessionStorage (500ms)
+  const saveDraft = React.useCallback((t: string, d: string) => {
+    if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+    draftTimerRef.current = setTimeout(() => {
+      if (t.trim() || d.trim()) {
+        sessionStorage.setItem('loah_dump_draft', JSON.stringify({ title: t, description: d }));
+      } else {
+        sessionStorage.removeItem('loah_dump_draft');
+      }
+    }, 500);
+  }, []);
+
+  const handleTitleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setTitle(e.target.value);
+    saveDraft(e.target.value, description);
+  };
+
+  const handleDescriptionChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setDescription(e.target.value);
+    saveDraft(title, e.target.value);
+  };
+
+  const handleDiscard = () => {
     setTitle("");
     setDescription("");
-    setIsModalOpen(true);
+    sessionStorage.removeItem('loah_dump_draft');
+    setIsModalOpen(false);
   };
 
   return (
@@ -314,7 +358,7 @@ export const BrainDumpModule: React.FC<BrainDumpModuleProps> = ({
                 </label>
                 <input
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={handleTitleChange}
                   placeholder="What's the big idea?"
                   className="w-full text-lg font-bold text-gray-900 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:border-black focus:ring-1 focus:ring-black transition-all"
                   autoFocus
@@ -327,7 +371,7 @@ export const BrainDumpModule: React.FC<BrainDumpModuleProps> = ({
                 </label>
                 <textarea
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={handleDescriptionChange}
                   placeholder="Flesh it out... (optional)"
                   className="w-full flex-1 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-gray-700 leading-relaxed resize-none focus:outline-none focus:border-black focus:ring-1 focus:ring-black transition-all custom-scrollbar min-h-[200px]"
                 />
@@ -336,7 +380,7 @@ export const BrainDumpModule: React.FC<BrainDumpModuleProps> = ({
 
             <div className="p-4 border-t border-gray-100 bg-gray-50/50 md:rounded-b-2xl flex justify-end gap-3 shrink-0 pb-safe">
               <button
-                onClick={() => setIsModalOpen(false)}
+                onClick={handleDiscard}
                 className="px-5 py-3 md:py-2.5 text-sm font-bold text-gray-500 hover:bg-gray-200 rounded-xl transition-colors"
               >
                 Discard
@@ -354,3 +398,4 @@ export const BrainDumpModule: React.FC<BrainDumpModuleProps> = ({
     </div>
   );
 };
+export const BrainDumpModule = React.memo(_BrainDumpModule);

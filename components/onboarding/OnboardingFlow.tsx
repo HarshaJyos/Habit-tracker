@@ -81,6 +81,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
           routine = {
             id: 'routine-onboarding-' + Date.now(),
             title: preset.title,
+            createdAt: Date.now(),
             steps: preset.steps.map(s => ({
               id: s.id + '-' + Date.now(),
               title: s.title,

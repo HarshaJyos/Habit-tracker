@@ -109,6 +109,28 @@ export const RoutinePlayer: React.FC<RoutinePlayerProps> = ({
     return () => clearInterval(interval);
   }, [timeLeft, currentStepIndex, steps]);
 
+  // Keyboard controls: Space (play/pause), Enter (next step), Escape (exit)
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't capture keys when typing in an input/textarea
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        onTogglePlay();
+      } else if (e.code === 'Enter') {
+        e.preventDefault();
+        onStepComplete();
+      } else if (e.code === 'Escape') {
+        e.preventDefault();
+        onExit();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onTogglePlay, onStepComplete, onExit]);
+
   // Sound: Play start sound on first play
   React.useEffect(() => {
     if (currentStepIndex === 0 && timeElapsedInStep === 0 && isPlaying) {

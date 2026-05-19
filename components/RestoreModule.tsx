@@ -55,7 +55,7 @@ type TabType =
   | "dump"
   | "project";
 
-export const RestoreModule: React.FC<RestoreModuleProps> = ({
+const _RestoreModule: React.FC<RestoreModuleProps> = ({
   tasks,
   routines,
   journalEntries,
@@ -368,4 +368,5 @@ export const RestoreModule: React.FC<RestoreModuleProps> = ({
     </div>
   );
 };
+export const RestoreModule = React.memo(_RestoreModule);
 export default RestoreModule;

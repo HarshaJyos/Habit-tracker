@@ -45,7 +45,7 @@ interface RoutineModuleProps {
   onReorder?: (routines: Routine[]) => void;
 }
 
-export const RoutineModule: React.FC<RoutineModuleProps> = ({
+const _RoutineModule: React.FC<RoutineModuleProps> = ({
   routines,
   habits = [],
   pausedRoutines = [],
@@ -200,6 +200,7 @@ export const RoutineModule: React.FC<RoutineModuleProps> = ({
       const routine: Routine = {
         id: Date.now().toString(),
         color: "bg-black",
+        createdAt: Date.now(),
         startTime: routineType === "once" ? Date.now() : undefined,
         ...routineData,
         steps: newSteps,
@@ -810,3 +811,4 @@ export const RoutineModule: React.FC<RoutineModuleProps> = ({
     </div>
   );
 };
+export const RoutineModule = React.memo(_RoutineModule);

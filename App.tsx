@@ -69,6 +69,7 @@ const INITIAL_ROUTINES: Routine[] = [
     title: "Morning Protocol",
     color: "bg-[#5FA8A3]",
     type: "repeatable",
+    createdAt: Date.now(),
     steps: [
       { id: "s1", title: "Drink Water", durationSeconds: 60 },
       { id: "s2", title: "Deep Breathing", durationSeconds: 300 },
@@ -1062,17 +1063,43 @@ const App: React.FC = () => {
     setCurrentView("projects");
   };
 
-  const handleConvertComplete = () => {
-    if (convertingDump) {
-      // Soft delete dump and clear draft
+  const handleConvertComplete = async () => {
+    if (!convertingDump) return;
+
+    const now = Date.now();
+    // Atomic batch: mark dump converted + any target creation happens
+    // in the target module's onAdd. Here we atomically mark the dump.
+    if (user) {
+      try {
+        const batch = writeBatch(db);
+        const dumpRef = doc(db, 'users', user.uid, 'dumps', convertingDump.id);
+        batch.update(dumpRef, sanitize({
+          deletedAt: now,
+          convertedAt: now,
+          convertedTo: currentView,
+          updatedAt: now,
+        }) as Record<string, any>);
+        await batch.commit();
+      } catch (e) {
+        console.warn('Batch convert failed, falling back to sequential:', e);
+        updateDump(convertingDump.id, {
+          deletedAt: now,
+          convertedAt: now,
+          convertedTo: currentView as any
+        });
+      }
+    } else {
       updateDump(convertingDump.id, {
-        deletedAt: Date.now(),
-        convertedAt: Date.now(),
+        deletedAt: now,
+        convertedAt: now,
         convertedTo: currentView as any
       });
-      setConvertingDump(null);
-      toast.success('Dump successfully converted!');
     }
+
+    // Clear sessionStorage draft on successful conversion
+    sessionStorage.removeItem('loah_dump_draft');
+    setConvertingDump(null);
+    toast.success('Dump successfully converted!');
   };
 
   const startRoutine = (routineId: string) => {
@@ -1144,6 +1171,7 @@ const App: React.FC = () => {
       title: habit.title,
       color: habit.color,
       type: "once",
+      createdAt: Date.now(),
       startTime: startTime,
       steps: [
         {
@@ -1173,6 +1201,7 @@ const App: React.FC = () => {
       title: "Task Focus",
       color: "bg-black",
       type: "once",
+      createdAt: Date.now(),
       steps: [
         {
           id: task.id,
@@ -1207,6 +1236,7 @@ const App: React.FC = () => {
       title: `${habit.title} Session`,
       color: habit.color,
       type: "once",
+      createdAt: Date.now(),
       steps: [
         {
           id: habit.id,
@@ -1252,53 +1282,40 @@ const App: React.FC = () => {
     }
   };
 
-  const handleRoutineFinish = (routine: Routine, logs: StepLog[]) => {
+  const handleRoutineFinish = async (routine: Routine, logs: StepLog[]) => {
     const actualDuration = logs.reduce((acc, l) => acc + l.actualDuration, 0);
+    const now = Date.now();
     setActiveRoutine(null);
 
-    // Save session atomically via useFirestoreCollection add
-    const newSession: Omit<FocusSession, 'id'> = {
+    const sessionId = `session-${now}-${Math.random().toString(36).substr(2, 9)}`;
+    const newSession: FocusSession = {
+      id: sessionId,
       routineId: routine.id,
       routineTitle: routine.title,
-      startTime: Date.now() - actualDuration * 1000,
-      endTime: Date.now(),
+      startTime: now - actualDuration * 1000,
+      endTime: now,
       durationSeconds: actualDuration,
       completedSteps: logs.length,
       totalSteps: routine.steps.length,
       logs: logs,
     };
-    addSession(newSession);
 
-    if (routine.type === "once") {
-      if (routine.id.startsWith("task-")) {
-        const taskId = routine.steps[0].id;
-        updateTask(taskId, { isCompleted: true, completedAt: Date.now() });
-      } else {
-        updateRoutine(routine.id, { completedAt: Date.now() });
-      }
-    }
-
+    // Compute habit updates
     const todayStr = new Date().toISOString().split("T")[0];
-    const habitUpdates: Record<string, number> = {};
+    const habitWriteMap: Record<string, { history: Record<string, number>; streak: number }> = {};
 
     logs.forEach((log) => {
       const originalStep =
         routine.steps.find((s) => s.id === log.stepId) ||
         playerState.steps.find((s) => s.id === log.stepId);
       if (originalStep && originalStep.linkedHabitId) {
-        habitUpdates[originalStep.linkedHabitId] =
-          (habitUpdates[originalStep.linkedHabitId] || 0) + log.actualDuration;
-      }
-    });
-
-    if (Object.keys(habitUpdates).length > 0) {
-      Object.entries(habitUpdates).forEach(([hId, actualDur]) => {
+        const hId = originalStep.linkedHabitId;
         const habit = habits.find(h => h.id === hId);
         if (habit) {
           const currentVal = habit.history[todayStr] || 0;
           const safeCurrentVal = currentVal === -1 ? 0 : currentVal;
+          const durationIncrement = log.actualDuration / 60;
           let newValue = safeCurrentVal;
-          const durationIncrement = actualDur / 60;
           if (habit.type === "elastic")
             newValue = safeCurrentVal + durationIncrement;
           else {
@@ -1306,16 +1323,68 @@ const App: React.FC = () => {
               newValue = safeCurrentVal + durationIncrement;
             else newValue = safeCurrentVal + 1;
           }
-          const newHistory = {
-            ...habit.history,
-            [todayStr]: parseFloat(newValue.toFixed(2)),
-          };
-          const newStreak = calculateHabitStreak({
-            ...habit,
-            history: newHistory,
-          });
-          updateHabit(hId, { history: newHistory, streak: newStreak });
+          const newHistory = { ...habit.history, [todayStr]: parseFloat(newValue.toFixed(2)) };
+          const newStreak = calculateHabitStreak({ ...habit, history: newHistory });
+          habitWriteMap[hId] = { history: newHistory, streak: newStreak };
         }
+      }
+    });
+
+    // Attempt atomic batch write for all related documents
+    if (user) {
+      try {
+        const batch = writeBatch(db);
+
+        // 1. Create session document
+        const sessionRef = doc(db, 'users', user.uid, 'sessions', sessionId);
+        batch.set(sessionRef, sanitize({ ...newSession, userId: user.uid, createdAt: now, updatedAt: now, version: 1 }) as Record<string, any>);
+
+        // 2. Mark routine/task as completed if one-shot
+        if (routine.type === "once") {
+          if (routine.id.startsWith("task-")) {
+            const taskId = routine.steps[0].id;
+            const taskRef = doc(db, 'users', user.uid, 'tasks', taskId);
+            batch.update(taskRef, sanitize({ isCompleted: true, completedAt: now, updatedAt: now }) as Record<string, any>);
+          } else {
+            const routineRef = doc(db, 'users', user.uid, 'routines', routine.id);
+            batch.update(routineRef, sanitize({ completedAt: now, updatedAt: now }) as Record<string, any>);
+          }
+        }
+
+        // 3. Update all affected habits
+        Object.entries(habitWriteMap).forEach(([hId, updates]) => {
+          const habitRef = doc(db, 'users', user.uid, 'habits', hId);
+          batch.update(habitRef, sanitize({ ...updates, updatedAt: now }) as Record<string, any>);
+        });
+
+        await batch.commit();
+      } catch (e) {
+        console.warn('Atomic routine finish batch failed, falling back to sequential writes:', e);
+        // Fallback: sequential writes via hooks
+        addSession(newSession);
+        if (routine.type === "once") {
+          if (routine.id.startsWith("task-")) {
+            updateTask(routine.steps[0].id, { isCompleted: true, completedAt: now });
+          } else {
+            updateRoutine(routine.id, { completedAt: now });
+          }
+        }
+        Object.entries(habitWriteMap).forEach(([hId, updates]) => {
+          updateHabit(hId, updates);
+        });
+      }
+    } else {
+      // Guest mode: sequential writes via hooks (localStorage)
+      addSession(newSession);
+      if (routine.type === "once") {
+        if (routine.id.startsWith("task-")) {
+          updateTask(routine.steps[0].id, { isCompleted: true, completedAt: now });
+        } else {
+          updateRoutine(routine.id, { completedAt: now });
+        }
+      }
+      Object.entries(habitWriteMap).forEach(([hId, updates]) => {
+        updateHabit(hId, updates);
       });
     }
 

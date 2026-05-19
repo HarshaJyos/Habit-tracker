@@ -3,16 +3,17 @@ import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 
 interface SyncIndicatorProps {
   isSyncing?: boolean;
+  pendingWrites?: number;
 }
 
-export const SyncIndicator: React.FC<SyncIndicatorProps> = ({ isSyncing = false }) => {
+export const SyncIndicator: React.FC<SyncIndicatorProps> = ({ isSyncing = false, pendingWrites = 0 }) => {
   const isOnline = useOnlineStatus();
 
   if (!isOnline) {
     return (
       <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold text-red-500 bg-red-50 border border-red-200">
         <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-        <span>Offline — changes saved locally</span>
+        <span>Offline{pendingWrites > 0 ? ` — ${pendingWrites} change${pendingWrites > 1 ? 's' : ''} queued` : ' — changes saved locally'}</span>
       </div>
     );
   }
