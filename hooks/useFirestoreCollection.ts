@@ -1,11 +1,23 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
   collection, query, onSnapshot,
-  addDoc, updateDoc, deleteDoc, doc,
+  updateDoc, deleteDoc, doc, setDoc,
   QueryConstraint
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { sanitize } from '../utils/sanitize';
+
+const LOCAL_STORAGE_KEYS: Record<string, string> = {
+  tasks: "lifeflow_tasks",
+  routines: "lifeflow_routines",
+  journal: "lifeflow_journal",
+  notes: "lifeflow_notes",
+  dumps: "lifeflow_dumps",
+  projects: "lifeflow_projects",
+  habits: "lifeflow_habits",
+  sessions: "lifeflow_sessions",
+  pausedRoutines: "lifeflow_paused_routines",
+};
 
 export function useFirestoreCollection<T extends { id: string }>(
   userId: string | null,
@@ -17,9 +29,23 @@ export function useFirestoreCollection<T extends { id: string }>(
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
 
+  // Helper to load items from local storage
+  const loadLocal = useCallback(() => {
+    const key = LOCAL_STORAGE_KEYS[collectionName];
+    if (key) {
+      try {
+        const saved = localStorage.getItem(key);
+        return saved ? JSON.parse(saved) as T[] : [];
+      } catch (e) {
+        console.error(`Error loading offline ${collectionName}`, e);
+      }
+    }
+    return [];
+  }, [collectionName]);
+
   useEffect(() => {
     if (!userId) { 
-      setData([]);
+      setData(loadLocal());
       setLoading(false); 
       return; 
     }
@@ -40,65 +66,124 @@ export function useFirestoreCollection<T extends { id: string }>(
         setError(null);
       },
       (err) => {
-        console.error(`[Firestore] ${collectionName} loading error:`, err);
-        setError('Failed to load data. Check your connection.');
+        console.warn(`[Firestore] ${collectionName} loading error (falling back to local):`, err);
+        setError('Failed to sync with cloud. Running in local offline mode.');
+        setData(loadLocal());
         setLoading(false);
       }
     );
 
     return unsub;
-  }, [userId, collectionName]);
+  }, [userId, collectionName, loadLocal]);
 
-  const add = useCallback(async (item: Omit<T, 'id'>) => {
-    if (!userId) return null;
+  const add = useCallback(async (item: Omit<T, 'id'> & { id?: string }) => {
+    const now = Date.now();
+    const generatedId = item.id || `${collectionName}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    const newItem = {
+      ...item,
+      id: generatedId,
+      createdAt: (item as any).createdAt || now,
+      updatedAt: now,
+      version: 1,
+    } as unknown as T;
+
+    const saveLocal = () => {
+      const key = LOCAL_STORAGE_KEYS[collectionName];
+      if (key) {
+        setData(prev => {
+          const filtered = prev.filter(x => x.id !== generatedId);
+          const next = [newItem, ...filtered];
+          localStorage.setItem(key, JSON.stringify(next));
+          return next;
+        });
+      }
+    };
+
+    if (!userId) {
+      saveLocal();
+      return generatedId;
+    }
+
     setSyncing(true);
     try {
       const ref = collection(db, 'users', userId, collectionName);
-      const now = Date.now();
-      const docRef = await addDoc(ref, sanitize({
-        ...item,
+      const docRef = doc(ref, generatedId) as any;
+      await setDoc(docRef, sanitize({
+        ...newItem,
         userId,
-        createdAt: now,
-        updatedAt: now,
-        version: 1,
-      }));
-      return docRef.id;
+      }) as any);
+      saveLocal();
+      return generatedId;
     } catch (e) {
-      console.error('[Firestore add error]', e);
-      throw e;
+      console.warn(`[Firestore add error, falling back to local for ${collectionName}]`, e);
+      saveLocal();
+      return generatedId;
     } finally {
       setSyncing(false);
     }
   }, [userId, collectionName]);
 
   const update = useCallback(async (id: string, updates: Partial<T>) => {
-    if (!userId) return;
+    const now = Date.now();
+
+    const updateLocal = () => {
+      const key = LOCAL_STORAGE_KEYS[collectionName];
+      if (key) {
+        setData(prev => {
+          const next = prev.map(item => item.id === id ? { ...item, ...updates, updatedAt: now } as unknown as T : item);
+          localStorage.setItem(key, JSON.stringify(next));
+          return next;
+        });
+      }
+    };
+
+    if (!userId) {
+      updateLocal();
+      return;
+    }
+
     setSyncing(true);
     try {
       const ref = doc(db, 'users', userId, collectionName, id);
       const cleanUpdates = sanitize({
         ...updates,
-        updatedAt: Date.now(),
+        updatedAt: now,
       });
-      // We exclude `id` from written update properties
       delete (cleanUpdates as any).id;
       await updateDoc(ref, cleanUpdates as any);
+      updateLocal();
     } catch (e) {
-      console.error('[Firestore update error]', e);
-      throw e;
+      console.warn(`[Firestore update error, falling back to local for ${collectionName}]`, e);
+      updateLocal();
     } finally {
       setSyncing(false);
     }
   }, [userId, collectionName]);
 
   const remove = useCallback(async (id: string) => {
-    if (!userId) return;
+    const removeLocal = () => {
+      const key = LOCAL_STORAGE_KEYS[collectionName];
+      if (key) {
+        setData(prev => {
+          const next = prev.filter(item => item.id !== id);
+          localStorage.setItem(key, JSON.stringify(next));
+          return next;
+        });
+      }
+    };
+
+    if (!userId) {
+      removeLocal();
+      return;
+    }
+
     setSyncing(true);
     try {
       await deleteDoc(doc(db, 'users', userId, collectionName, id));
+      removeLocal();
     } catch (e) {
-      console.error('[Firestore delete error]', e);
-      throw e;
+      console.warn(`[Firestore delete error, falling back to local for ${collectionName}]`, e);
+      removeLocal();
     } finally {
       setSyncing(false);
     }
